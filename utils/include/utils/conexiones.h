@@ -1,0 +1,27 @@
+#ifndef CONEXIONES_H_
+#define CONEXIONES_H_
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <signal.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <string.h>
+#include <commons/log.h>
+#include <commons/collections/list.h>
+#include "sockets.h"
+#include "protocolo.h"
+
+int crear_conexion(t_log* logger, char* ip, char* puerto);
+int iniciar_servidor(t_log* logger, char* puerto);
+int esperar_cliente(t_log* logger, int fd_escucha);
+void enviar_tipo_cliente(t_log* logger, int fd_conexion, op_code_t tipo_cliente);
+void send_path(t_log* logger, int socket, char* path);
+char* recv_path(t_log* logger, t_paquete* paquete);
+void enviar_mensaje(t_log* logger, int socket, char* mensaje);
+void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion);
+t_paquete* recibir_paquete(t_log* logger, int socket_cliente);
+void liberar_conexion(t_log* logger, int fd_conexion);
+
+#endif /* CONEXIONES_H_ */

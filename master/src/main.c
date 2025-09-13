@@ -1,6 +1,88 @@
-#include <utils/hello.h>
+#include <utils/conexiones.h>
+#include <pthread.h>
+#include "innit.h"
+#include "manejar_query_control.h"
+#include "manejar_worker.h"
 
+t_log* logger;
+
+
+void manejar_cliente(void* arg) {
+    int fd_cliente = (int) arg;
+
+    // El primer paquete que recibimos es el de identificación
+    t_paquete* paquete_inicial = recibir_paquete(logger, fd_cliente);
+
+    // Si la recepción falla, el cliente se desconectó
+    if (paquete_inicial == NULL) {
+        log_error(logger, "Cliente desconectado antes de la identificación.");
+        liberar_conexion(logger, fd_cliente);
+        return;
+    }
+    
+    // Inspeccionamos el código de operación para saber qué tipo de cliente es
+    switch (paquete_inicial->codigo_operacion) {
+        case QUERY_CONTROL:
+            eliminar_paquete(paquete_inicial);
+            manejar_query_control(logger, fd_cliente); 
+            break;
+            
+        case WORKER:
+            eliminar_paquete(paquete_inicial);
+            manejar_worker(logger, fd_cliente);
+            break;
+            
+        default:
+            log_error(logger, "Tipo de cliente no válido. Desconectando.");
+            eliminar_paquete(paquete_inicial);
+            liberar_conexion(logger, fd_cliente);
+            break;
+    }
+}
 int main(int argc, char* argv[]) {
-    saludar("master");
+	t_config* config;
+    char* puerto_escucha;
+    char* algoritmo_planificacion;
+    char* tiempo_aging;
+
+	// Este valor entra por como argumento
+    config = iniciar_config("master.config");
+
+    logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
+    puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    algoritmo_planificacion = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
+    tiempo_aging = config_get_string_value(config, "TIEMPO_AGING");
+
+
+    // Loggeamos el valor de config
+	log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
+	log_debug(logger, "El puerto es: %s", puerto_escucha);
+    log_debug(logger, "El algoritmo de planificacion es: %s", algoritmo_planificacion);
+    log_debug(logger, "El tiempo de aging es: %s", tiempo_aging);
+
+    int socket_escucha = iniciar_servidor(logger, puerto_escucha);
+    if (socket_escucha==-1){
+        log_error(logger, "No se pudo iniciar el servidor en el puerto %s", puerto_escucha);
+        return -1;
+    }
+
+    log_debug(logger, "Servidor iniciado en el puerto %s", puerto_escucha);
+
+    while (1) {
+        int fd_cliente = esperar_cliente(logger, socket_escucha);
+        if (fd_cliente != -1) {
+            pthread_t thread;
+            pthread_create(&thread, NULL, (void*) manejar_cliente, (void*) fd_cliente);
+            pthread_detach(thread);
+        } else{
+            log_error(logger, "Error al aceptar cliente");
+        }
+    }
+    
+    // Cierre del servidor (solo si el programa termina)
+    log_destroy(logger);
+	config_destroy(config);
+    cerrar_socket(logger, socket_escucha);
+
     return 0;
 }

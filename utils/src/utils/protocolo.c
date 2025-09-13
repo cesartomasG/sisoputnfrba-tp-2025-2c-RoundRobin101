@@ -1,0 +1,95 @@
+#include <utils/protocolo.h>
+#include <string.h>
+
+// Funciones para manipulación del buffer (serializar y deserializar)
+
+void buffer_add_uint32(t_buffer *buffer, int *offset, uint32_t data) {
+    buffer->stream = realloc(buffer->stream, *offset + sizeof(uint32_t));
+    memcpy(buffer->stream + *offset, &data, sizeof(uint32_t));
+    *offset += sizeof(uint32_t);
+    if (*offset > buffer->size)
+        buffer->size = *offset;
+}
+
+void buffer_add_uint8(t_buffer *buffer, int *offset, uint8_t data) {
+    buffer->stream = realloc(buffer->stream, *offset + sizeof(uint8_t));
+    memcpy(buffer->stream + *offset, &data, sizeof(uint8_t));
+    *offset += sizeof(uint8_t);
+    if (*offset > buffer->size)
+        buffer->size = *offset;
+}
+
+void buffer_add_string(t_buffer *buffer, int *offset, char *string) {
+    uint32_t length = strlen(string) + 1; // incluye '\0'
+    buffer_add_uint32(buffer, offset, length);
+    buffer->stream = realloc(buffer->stream, *offset + length);
+    memcpy(buffer->stream + *offset, string, length);
+    *offset += length;
+    if (*offset > buffer->size)
+        buffer->size = *offset;
+}
+
+
+// Funciones para leer del buffer (deserializar)
+
+uint32_t buffer_read_uint32(t_buffer *buffer, int *offset) {
+    uint32_t data;
+    memcpy(&data, buffer->stream + *offset, sizeof(uint32_t));
+    *offset += sizeof(uint32_t);
+    return data;
+}
+
+char* buffer_read_string(t_buffer *buffer, int *offset) {
+    uint32_t length = buffer_read_uint32(buffer, offset);
+    char *string = malloc(length);
+    memcpy(string, buffer->stream + *offset, length);
+    *offset += length;
+    return string;
+}
+
+
+// --- CREACIÓN Y DESTRUCCIÓN ---
+
+t_buffer* buffer_create(int size_inicial) {
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    buffer->stream = malloc(size_inicial);
+    buffer->size = 0;          // inicialmente vacío
+    return buffer;
+}
+
+t_paquete* crear_paquete(op_code_t codigo, t_buffer* buffer) {
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = codigo;
+    paquete->buffer = buffer; 
+    return paquete;
+}
+// agregar_a_paquete no es necesario porque el buffer tiene un offset dinamico
+
+void eliminar_paquete(t_paquete* paquete) {
+    if (paquete == NULL) {
+        return; // No hay nada que liberar
+    }
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+
+}
+
+// --- ENVÍO Y RECEPCIÓN ---
+
+void* serializar_paquete(t_log* logger, t_paquete* paquete, int bytes) {
+    log_trace(logger, "Serializando paquete op_code=%d con %d bytes de buffer",
+              paquete->codigo_operacion, paquete->buffer->size);
+
+    void* stream = malloc(bytes);
+    int desplazamiento = 0;
+    memcpy(stream + desplazamiento, &(paquete->codigo_operacion), sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+    memcpy(stream + desplazamiento, &(paquete->buffer->size), sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+    memcpy(stream + desplazamiento, paquete->buffer->stream, paquete->buffer->size);
+
+    return stream;
+}
+
+
