@@ -101,6 +101,33 @@ void enviar_tipo_cliente(t_log* logger, int fd_conexion, op_code_t tipo_cliente)
     enviar_paquete(logger, paquete, fd_conexion);
     eliminar_paquete(paquete);
 }
+
+void send_valor_numerico(t_log* logger, int socket, op_code_t codigo, uint32_t valor) {
+    log_trace(logger, "Enviando valor numerico %u con op_code=%d por fd=%d", valor, codigo, socket);
+
+    int offset = 0;
+    t_buffer* buffer = buffer_create(sizeof(uint32_t));
+    buffer_add_uint32(buffer, &offset, valor);
+
+    t_paquete* paquete = crear_paquete(codigo, buffer);
+    enviar_paquete(logger, paquete, socket);
+    eliminar_paquete(paquete);
+}
+
+
+uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete) {
+    
+    int offset = 0;
+    uint32_t valor = buffer_read_uint32(paquete->buffer, &offset);
+    log_debug(logger, "Valor numerico recibido: %u", valor);
+
+    return valor;
+}
+
+
+
+
+
 void send_path(t_log* logger, int socket, char* path) {
     log_trace(logger, "Enviando path: %s", path);
 
@@ -127,16 +154,18 @@ char* recv_path(t_log* logger, t_paquete* paquete) {
 }
 
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion) {
-    int bytes = paquete->buffer->size + 2 * sizeof(int);
+    int bytes;
+    void* a_enviar = serializar_paquete(logger, paquete, &bytes);
+
     log_trace(logger, "Enviando paquete op_code=%d, size=%d, fd=%d",
               paquete->codigo_operacion, paquete->buffer->size, fd_conexion);
 
-    void* a_enviar = serializar_paquete(logger, paquete, bytes);
     if (send(fd_conexion, a_enviar, bytes, 0) <= 0) {
         log_error(logger, "Error al enviar paquete");
     }
     free(a_enviar);
 }
+
 
 
 t_paquete* recibir_paquete(t_log* logger, int socket_cliente) {

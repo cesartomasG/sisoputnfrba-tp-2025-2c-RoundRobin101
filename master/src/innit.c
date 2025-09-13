@@ -32,3 +32,12 @@ t_log* iniciar_logger(char* level_str) {
     
     return logger;
 }
+
+void terminar_programa(int conexion, t_log* logger, t_config* config)
+{
+	/* Y por ultimo, hay que liberar lo que utilizamos (conexion, log y config) 
+	  con las funciones de las commons y del TP mencionadas en el enunciado */
+	liberar_conexion(logger, conexion);
+	log_destroy(logger);
+	config_destroy(config);
+}

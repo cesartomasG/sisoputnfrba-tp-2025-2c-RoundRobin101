@@ -76,20 +76,27 @@ void eliminar_paquete(t_paquete* paquete) {
 }
 
 // --- ENVÍO Y RECEPCIÓN ---
+void* serializar_paquete(t_log* logger, t_paquete* paquete, int* bytes) {
+    *bytes = sizeof(uint32_t)   // op_code
+           + sizeof(uint32_t)   // tamaño del buffer
+           + paquete->buffer->size;
 
-void* serializar_paquete(t_log* logger, t_paquete* paquete, int bytes) {
     log_trace(logger, "Serializando paquete op_code=%d con %d bytes de buffer",
               paquete->codigo_operacion, paquete->buffer->size);
 
-    void* stream = malloc(bytes);
+    void* stream = malloc(*bytes);
     int desplazamiento = 0;
-    memcpy(stream + desplazamiento, &(paquete->codigo_operacion), sizeof(uint32_t));
+
+    memcpy((char*)stream + desplazamiento, &(paquete->codigo_operacion), sizeof(uint32_t));
     desplazamiento += sizeof(uint32_t);
-    memcpy(stream + desplazamiento, &(paquete->buffer->size), sizeof(uint32_t));
+
+    memcpy((char*)stream + desplazamiento, &(paquete->buffer->size), sizeof(uint32_t));
     desplazamiento += sizeof(uint32_t);
-    memcpy(stream + desplazamiento, paquete->buffer->stream, paquete->buffer->size);
+
+    memcpy((char*)stream + desplazamiento, paquete->buffer->stream, paquete->buffer->size);
 
     return stream;
 }
+
 
 

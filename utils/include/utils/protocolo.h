@@ -11,8 +11,9 @@
 typedef enum {
     QUERY_CONTROL = 1,
     WORKER = 2,
-    PATH = 3,
-    PCB = 4,
+    BLOCK_SIZE = 3,
+    PATH = 4,
+    PCB = 5,
     // agregar nuevos tipos aquí
 } op_code_t;
 
@@ -38,7 +39,7 @@ char* buffer_read_string(t_buffer *buffer, int *offset);
 t_buffer* buffer_create(int size_inicial); 
 t_paquete* crear_paquete(op_code_t codigo, t_buffer* buffer);
 void eliminar_paquete(t_paquete* paquete); // IMPORTANTE: también libera el buffer interno
-void* serializar_paquete(t_log* logger, t_paquete* paquete, int bytes);
+void* serializar_paquete(t_log* logger, t_paquete* paquete, int* bytes) ;
 
 
 
