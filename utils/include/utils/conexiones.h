@@ -17,11 +17,16 @@ int crear_conexion(t_log* logger, char* ip, char* puerto);
 int iniciar_servidor(t_log* logger, char* puerto);
 int esperar_cliente(t_log* logger, int fd_escucha);
 void enviar_tipo_cliente(t_log* logger, int fd_conexion, op_code_t tipo_cliente);
+
+void send_valor_numerico(t_log* logger, int socket, op_code_t codigo, uint32_t valor) 
 void send_path(t_log* logger, int socket, char* path);
+
 char* recv_path(t_log* logger, t_paquete* paquete);
-void enviar_mensaje(t_log* logger, int socket, char* mensaje);
+uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete); 
+
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion);
 t_paquete* recibir_paquete(t_log* logger, int socket_cliente);
+
 void liberar_conexion(t_log* logger, int fd_conexion);
 
 #endif /* CONEXIONES_H_ */

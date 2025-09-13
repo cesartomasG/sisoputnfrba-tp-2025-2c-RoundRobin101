@@ -43,6 +43,7 @@ void manejar_cliente(void* arg) {
             break;
     }
 }
+
 int main(int argc, char* argv[]) {
 	t_config* config;
     char* puerto_escucha;
@@ -66,11 +67,11 @@ int main(int argc, char* argv[]) {
 
     int socket_escucha = iniciar_servidor(logger, puerto_escucha);
     if (socket_escucha==-1){
-        log_error(logger, "No se pudo iniciar el servidor en el puerto %s", puerto_escucha);
+        log_error(logger, "No se pudo iniciar el MASTER en el puerto %s", puerto_escucha);
         return -1;
     }
 
-    log_debug(logger, "Servidor iniciado en el puerto %s", puerto_escucha);
+    log_debug(logger, "MASTER iniciado en el puerto %s", puerto_escucha);
 
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);
