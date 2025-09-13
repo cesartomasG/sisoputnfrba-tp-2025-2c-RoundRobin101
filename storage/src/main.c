@@ -32,7 +32,7 @@ int main(void) {
 	
     t_config* config;
     char* puerto_escucha;
-    bool fresh_start;
+    char* fresh_start;
     char* tiempo_aging;
     int punto_montaje;
     int retardo_operacion;
@@ -42,7 +42,7 @@ int main(void) {
 
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
     puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
-    bool fresh_start = config_get_bool_value(config, "FRESH_START");
+    fresh_start = config_get_string_value(config, "FRESH_START");
     punto_montaje = config_get_int_value(config, "PUNTO_MONTAJE");
     retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
     retardo_acceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");

@@ -18,7 +18,7 @@ int iniciar_servidor(t_log* logger, char* puerto);
 int esperar_cliente(t_log* logger, int fd_escucha);
 void enviar_tipo_cliente(t_log* logger, int fd_conexion, op_code_t tipo_cliente);
 
-void send_valor_numerico(t_log* logger, int socket, op_code_t codigo, uint32_t valor) 
+void send_valor_numerico(t_log* logger, int socket, op_code_t codigo, uint32_t valor);
 void send_path(t_log* logger, int socket, char* path);
 
 char* recv_path(t_log* logger, t_paquete* paquete);

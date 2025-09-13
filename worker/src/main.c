@@ -24,7 +24,7 @@ int main(int argc, char* argv[]) {
 	ip_master = config_get_string_value(config, "IP_MASTER");
 	// Loggeamos el valor de config
 	log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
-	log_debug(logger, "El puerto es: %s", puerto);
+	log_debug(logger, "El puerto es: %s", puerto_master);
 	log_debug(logger, "La IP es: %s", ip_master);
 
 	// despues lo hilamos y lo implementamos mejor
@@ -46,9 +46,9 @@ int main(int argc, char* argv[]) {
 
 	
         if (paquete_storage == NULL) {
-            log_debug(logger, "Query_Control desconectado. Finalizando.");
-            liberar_conexion(logger, fd_cliente);
-            break;
+            log_debug(logger, "Worker desconectado. Finalizando.");
+            liberar_conexion(logger, conexion_storage);
+			return -1;
         }
 
         switch (paquete_storage->codigo_operacion) {
