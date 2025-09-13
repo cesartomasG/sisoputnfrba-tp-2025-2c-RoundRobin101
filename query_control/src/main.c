@@ -36,13 +36,14 @@ int main(int argc, char* argv[]) {
 	log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip, puerto);
 
 	// Enviar el tipo de cliente
+	//Probablemente deberiamos gestionar errores en el envio, dsp vemos
 	enviar_tipo_cliente(logger, conexion, QUERY_CONTROL); 
 
 	send_path(logger, conexion, path);
 
-	log_destroy(logger);
-	config_destroy(config);
-	liberar_conexion(logger, conexion);
+	
+
+	terminar_programa(conexion, logger, config);
     return 0;
 }
 

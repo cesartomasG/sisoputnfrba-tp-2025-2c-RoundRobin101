@@ -6,6 +6,10 @@
 
 t_log* logger;
 
+// Para resolver el consumo y envio de querys,
+// vamos a tener listas globales gestionadas por mutex y semaforos, un hilo de planificacion, y hilos por cada worker y query control
+// Todo esto bajo una logica productor-consumidor
+// Por ahora para este checkpoint envio el path al worker de forma hardcodeada
 
 void manejar_cliente(void* arg) {
     int fd_cliente = (int) arg;
@@ -80,9 +84,7 @@ int main(int argc, char* argv[]) {
     }
     
     // Cierre del servidor (solo si el programa termina)
-    log_destroy(logger);
-	config_destroy(config);
-    cerrar_socket(logger, socket_escucha);
+    terminar_programa(socket_escucha, logger, config);
 
     return 0;
 }

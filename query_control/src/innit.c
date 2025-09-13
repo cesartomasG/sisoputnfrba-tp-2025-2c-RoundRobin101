@@ -33,32 +33,11 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 } 
 
-void leer_consola(t_log* logger)
-{
-	char* leido;
-
-	// La primera te la dejo de yapa
-	leido = readline("> ");
-
-	// El resto, las vamos leyendo y logueando hasta recibir un string vacío
-	while(strcmp(leido,"")!=0){
-		// Loggeamos lo que leemos
-		log_info(logger, leido);
-
-		// Leemos la siguiente línea
-		free(leido); // Liberamos la memoria de la línea anterior
-		leido = readline("> ");
-	}
-
-	// ¡No te olvides de liberar las lineas antes de regresar!
-	free(leido);
-}
-
 void terminar_programa(int conexion, t_log* logger, t_config* config)
 {
 	/* Y por ultimo, hay que liberar lo que utilizamos (conexion, log y config) 
 	  con las funciones de las commons y del TP mencionadas en el enunciado */
+	liberar_conexion(logger, conexion);
 	log_destroy(logger);
 	config_destroy(config);
-	liberar_conexion(logger, conexion);
 }
