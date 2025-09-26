@@ -1,27 +1,64 @@
 #include "manejar_query_control.h"
 
 void manejar_query_control(t_log* logger, int fd_cliente) {
-    log_debug(logger, "Se conectó un Query_Control. Asignando ID.");
-    // Aquí la lógica para asignar un ID
+    log_debug(logger, "Se conectó un Query_Control. Asignando ID y procesando PCB.");
 
-    
-    while(1) {
-        t_paquete* paquete = recibir_paquete(logger, fd_cliente);
-        if (paquete == NULL) {
-            log_debug(logger, "Query_Control desconectado. Finalizando.");
-            liberar_conexion(logger, fd_cliente);
-            break;
-        }
+    // 1. Inicialización del PCB
+    int id_query = obtener_proximo_id_query();
+    log_trace(logger, "ID asignado al Query_Control: %d", id_query);
 
-        switch (paquete->codigo_operacion) {
-            case PATH:
-                char* path = recv_path(logger, paquete); 
-                log_info(logger, "Path recibido: %s", path);
-                free(path);
-                break;
-            // Agrega más casos para otros tipos de mensajes
-        }
-        eliminar_paquete(paquete);
+    t_pcb_query* pcb = malloc(sizeof(t_pcb_query));
+    pcb->id_query = id_query;
+    pcb->estado = READY;
+    pcb->path_archivo_query = NULL;
+
+    // 2. Recibir PATH
+    t_paquete* paquete_path = recibir_paquete(logger, fd_cliente);
+    if (paquete_path == NULL || paquete_path->codigo_operacion != PATH) {
+        log_error(logger, "Error: Se esperaba PATH");
+        free(pcb);
+        liberar_conexion(logger, fd_cliente);
+        return;
     }
+    pcb->path_archivo_query = recv_path(logger, paquete_path); 
+    log_trace(logger, "[Query %d] Path recibido: %s", id_query, pcb->path_archivo_query);
+    eliminar_paquete(paquete_path);
 
+    // 3. Recibir PRIORIDAD
+    t_paquete* paquete_prio = recibir_paquete(logger, fd_cliente);
+    if (paquete_prio == NULL || paquete_prio->codigo_operacion != PRIORIDAD) {
+        log_error(logger, "Error: Se esperaba PRIORIDAD o el cliente se desconectó.");
+        // Implementar lógica de liberación/manejo de error (incluyendo pcb->path_archivo_query)
+        free(pcb->path_archivo_query);
+        free(pcb);
+        liberar_conexion(logger, fd_cliente);
+        return;
+    }
+    pcb->prioridad = recv_valor_numerico(logger, paquete_prio); // Suponiendo una función 'recv_prioridad'
+    log_trace(logger, "[Query %d] Prioridad recibida: %d", pcb->id_query, pcb->prioridad);
+    eliminar_paquete(paquete_prio);
+
+    log_info(logger, "## Se conecta un Query Control para ejecutar la Query"
+         "%s con prioridad %d - Id asignado: %d. Nivel multiprogramación <CANTIDAD>",
+         pcb->path_archivo_query, pcb->prioridad, pcb->id_query);
+
+    // 4. Agregar a la cola de Ready y aguardar
+    // agregar_a_cola_ready(pcb);
+    // aguardar_resultados(fd_cliente); // Bloquear este hilo hasta tener el resultado
+
+    // ... y al final, manejar la desconexión
+    log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
+    free(pcb);
+    liberar_conexion(logger, fd_cliente);
+}
+
+
+int obtener_proximo_id_query() {
+    int nuevo_id;
+   
+    pthread_mutex_lock(&mutex_query_id); 
+    nuevo_id = query_id_counter++;
+    pthread_mutex_unlock(&mutex_query_id);
+    
+    return nuevo_id;
 }

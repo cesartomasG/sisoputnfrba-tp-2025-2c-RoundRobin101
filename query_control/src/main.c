@@ -43,7 +43,7 @@ int main(int argc, char *argv[]) {
 	puerto = config_get_string_value(config, "PUERTO_MASTER");
 	ip = config_get_string_value(config, "IP_MASTER");
 	// Loggeamos el valor de config
-	log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
+	log_trace(logger, "%s", config_get_string_value(config, "LOG_LEVEL"));
 	log_debug(logger, "El puerto es: %s", puerto);
 	log_debug(logger, "La IP es: %s", ip);
 
@@ -59,9 +59,14 @@ int main(int argc, char *argv[]) {
 	//Probablemente deberiamos gestionar errores en el envio, dsp vemos
 	enviar_tipo_cliente(logger, conexion, QUERY_CONTROL); 
 
+	log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", path, prioridad);
+
 	send_path(logger, conexion, path);
 
-	
+	send_valor_numerico(logger, conexion, PRIORIDAD, prioridad);
+
+	//Lectura de archivo: “## Lectura realizada: Archivo <File:Tag>, contenido: <CONTENIDO>”
+	//Finalización de la Query: “## Query Finalizada - <MOTIVO>”
 
 	terminar_programa(conexion, logger, config);
     return EXIT_SUCCESS;

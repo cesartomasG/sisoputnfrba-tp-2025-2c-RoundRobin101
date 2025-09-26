@@ -3,16 +3,24 @@
 #include "innit.h"
 #include "manejar_query_control.h"
 #include "manejar_worker.h"
+#include "master_globals.h"
 
 t_log* logger;
+
+// Variable global para el ID de las Queries
+int query_id_counter = 0;
+
+// Mutex para proteger el acceso a la variable global
+pthread_mutex_t mutex_query_id;
 
 // Para resolver el consumo y envio de querys,
 // vamos a tener listas globales gestionadas por mutex y semaforos, un hilo de planificacion, y hilos por cada worker y query control
 // Todo esto bajo una logica productor-consumidor
 // Por ahora para este checkpoint envio el path al worker de forma hardcodeada
 
-void manejar_cliente(void* arg) {
-    int fd_cliente = (int) arg;
+void* manejar_cliente(void* arg) {
+    int fd_cliente = *(int*)arg;
+    free(arg);
 
     // El primer paquete que recibimos es el de identificación
     t_paquete* paquete_inicial = recibir_paquete(logger, fd_cliente);
@@ -21,7 +29,7 @@ void manejar_cliente(void* arg) {
     if (paquete_inicial == NULL) {
         log_error(logger, "Cliente desconectado antes de la identificación.");
         liberar_conexion(logger, fd_cliente);
-        return;
+        return NULL;
     }
     
     // Inspeccionamos el código de operación para saber qué tipo de cliente es
@@ -42,6 +50,7 @@ void manejar_cliente(void* arg) {
             liberar_conexion(logger, fd_cliente);
             break;
     }
+    return NULL;
 }
 
 int main(int argc, char* argv[]) {
@@ -60,7 +69,7 @@ int main(int argc, char* argv[]) {
 
 
     // Loggeamos el valor de config
-	log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
+	log_trace(logger, "%s", config_get_string_value(config, "LOG_LEVEL"));
 	log_debug(logger, "El puerto es: %s", puerto_escucha);
     log_debug(logger, "El algoritmo de planificacion es: %s", algoritmo_planificacion);
     log_debug(logger, "El tiempo de aging es: %s", tiempo_aging);
@@ -73,11 +82,20 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "MASTER iniciado en el puerto %s", puerto_escucha);
 
+    if (pthread_mutex_init(&mutex_query_id, NULL) != 0) {
+        log_error(logger, "Error al inicializar el mutex.");
+        return 1;
+    }
+
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);
         if (fd_cliente != -1) {
+            int* fd_ptr = malloc(sizeof(int));
+            *fd_ptr = fd_cliente;
+
             pthread_t thread;
-            pthread_create(&thread, NULL, (void*) manejar_cliente, (void*) fd_cliente);
+            pthread_create(&thread, NULL, manejar_cliente, fd_ptr);
+
             pthread_detach(thread);
         } else{
             log_error(logger, "Error al aceptar cliente");

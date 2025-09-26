@@ -13,7 +13,8 @@ typedef enum {
     WORKER = 2,
     BLOCK_SIZE = 3,
     PATH = 4,
-    PCB = 5,
+    PRIORIDAD = 5,
+    PCB = 6,
     // agregar nuevos tipos aquí
 } op_code_t;
 
