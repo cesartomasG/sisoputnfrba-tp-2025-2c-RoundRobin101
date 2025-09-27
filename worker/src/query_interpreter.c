@@ -6,14 +6,15 @@ void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_
         log_error(logger, "No se pudo abrir el archivo de query: %s", path_query);
         return;
     }
-
+    log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
+    
+    // Realizamos instruccion linea a linea
     char* linea = NULL;
     size_t len = 0;
-
-    // Realizamos instruccion linea a linea
+    int program_counter = 0;
     while (getline(&linea, &len, query) != -1) {
-        log_info(logger, "Leyendo línea: %s", linea);
         char **instruccion = string_n_split(linea, 2, " ");
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - Instrucción: %s", query_id, program_counter, instruccion[0]);
         tipo_instruccion_t tipo_instruccion = obtener_tipo_instruccion(instruccion[0]);
         if (tipo_instruccion == INVALID) {
             log_warning(logger, "Instrucción inválida o vacía");
@@ -22,6 +23,7 @@ void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_
         realizar_instruccion(logger, tipo_instruccion, instruccion[1], query_id, conexion_storage);
         log_info(logger, "Instrucción realizada: ## Query %d: - Instrucción realizada: %s\n", query_id, instruccion[0]);
         string_array_destroy(instruccion);
+        program_counter++;
     }
     fclose(query);
 }
@@ -66,7 +68,7 @@ void realizar_instruccion(t_log* logger, tipo_instruccion_t tipo_instruccion, ch
             {
                 char **nombre_file = string_n_split(linea, 2, ":");
                 char **tag_direccion_contenido = string_n_split(nombre_file[1], 3, " ");
-                log_info(logger, "Nombre file: %s, Tag: %s, Dirección base: %s, Contenido: %s", nombre_file[0], tag_direccion_contenido[0], tag_direccion_contenido[1], tag_direccion_contenido[2]);
+                log_info(logger, "Query %d: Acción: WRITE - Dirección Física: %s - Valor: %s", query_id, tag_direccion_contenido[1], tag_direccion_contenido[2]);
                 instruccion_write(logger, nombre_file[0], tag_direccion_contenido[0], atoi(tag_direccion_contenido[1]), tag_direccion_contenido[2], query_id, conexion_storage);
                 string_array_destroy(nombre_file);
                 string_array_destroy(tag_direccion_contenido);
@@ -76,7 +78,7 @@ void realizar_instruccion(t_log* logger, tipo_instruccion_t tipo_instruccion, ch
             {
                 char **nombre_file = string_n_split(linea, 2, ":");
                 char **info = string_n_split(nombre_file[1], 3, " ");
-                log_info(logger, "Nombre file: %s, Tag: %s, Dirección base: %s, Tamaño: %s", nombre_file[0], info[0], info[1], info[2]);
+                log_info(logger, "Query %d: Acción: READ - Dirección Física: %s - Tamaño: %s", query_id, info[1], info[2]);
                 instruccion_read(logger, nombre_file[0], info[0], atoi(info[1]), atoi(info[2]), query_id, conexion_storage);
                 string_array_destroy(nombre_file);
                 string_array_destroy(info);
