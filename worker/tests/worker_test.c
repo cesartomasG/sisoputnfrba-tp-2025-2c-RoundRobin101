@@ -12,7 +12,7 @@ int main() {
 	char *path_scripts = config_get_string_value(config, "PATH_SCRIPTS");
     log_info(logger, "Path de scripts: %s", path_scripts);
 
-    realizar_query(logger, "tests/query_test.txt");
+    realizar_query(logger, "tests/query_test.txt", 1, 0);
 
     char *token = "WRITE MATERIAS:V2 0 SISTEMAS_OPERATIVOS_2";
     printf("\nToken: '%s':\n", token);

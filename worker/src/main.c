@@ -5,8 +5,8 @@
 int main(int argc, char* argv[]) {
     int conexion_storage;
 	int conexion_master;
-	char* ip_storage;
 	char* ip_master;
+	char* ip_storage;
 	char* puerto_storage;
 	char* puerto_master;
 
@@ -14,34 +14,40 @@ int main(int argc, char* argv[]) {
 	t_config* config;
 
 	//Verificar cantidad de argumentos
-	argv[1] = "worker.config";
-	argv[2] = "1";
-	
-	/* Dejamos comentado a modo de prueba
+	char* config_path;
+	int id_worker;
 	if (argc != 3) {
-		printf("Inicializar el worker de la siguiente manera: ~ ./bin/worker [archivo_config] [ID Worker]");
-		abort();
+		printf("Error al inicializar: faltan argumentos (~ ./bin/worker [archivo_config] [ID Worker]).\n");
+		config_path = "worker.config";
+		id_worker = 1;
+		printf("Se usarán valores por defecto \"%s\" y \"%d\".\n", config_path, id_worker);
+
+	}else{
+		config_path = argv[1];
+		id_worker = atoi(argv[2]);
 	}
-	*/
+	
 
 
 	// Inicializar config y logger
-    config = iniciar_config(argv[1]);
-
+    config = iniciar_config(config_path);
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
 
+	ip_master = config_get_string_value(config, "IP_MASTER");
+	puerto_master = config_get_string_value(config, "PUERTO_MASTER");
 	ip_storage = config_get_string_value(config, "IP_STORAGE");
 	puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
 
-	puerto_master = config_get_string_value(config, "PUERTO_MASTER");
-	ip_master = config_get_string_value(config, "IP_MASTER");
 	// Loggeamos el valor de config
-	log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
+	log_trace(logger, "%s", config_get_string_value(config, "LOG_LEVEL"));
 	log_debug(logger, "El puerto es: %s", puerto_master);
 	log_debug(logger, "La IP es: %s", ip_master);
 
 	// despues lo hilamos y lo implementamos mejor
 
+
+	// Conexión con storage y master
+	
 	// storage ---------
 
 	conexion_storage = crear_conexion(logger, ip_storage, puerto_storage); //conexion al storage
@@ -70,6 +76,9 @@ int main(int argc, char* argv[]) {
                 log_info(logger, "Path recibido: %s", path);
                 free(path);
                 break;
+			default:
+				log_warning(logger, "Tipo de paquete no reconocido: %d.", paquete_storage->codigo_operacion);
+				break;
             // Agrega más casos para otros tipos de mensajes
         }
         eliminar_paquete(paquete_storage);
