@@ -1,4 +1,5 @@
 #include "innit.h"
+#include "query_interpreter.h"
 
 
 int main(int argc, char* argv[]) {
@@ -12,8 +13,20 @@ int main(int argc, char* argv[]) {
     t_log* logger;
 	t_config* config;
 
-	// Este valor entra por como argumento
-    config = iniciar_config("worker.config");
+	//Verificar cantidad de argumentos
+	argv[1] = "worker.config";
+	argv[2] = "1";
+	
+	/* Dejamos comentado a modo de prueba
+	if (argc != 3) {
+		printf("Inicializar el worker de la siguiente manera: ~ ./bin/worker [archivo_config] [ID Worker]");
+		abort();
+	}
+	*/
+
+
+	// Inicializar config y logger
+    config = iniciar_config(argv[1]);
 
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
 
@@ -93,11 +106,11 @@ int main(int argc, char* argv[]) {
 	log_debug(logger, "Path recibido: %s", path);
 	free(path);
     eliminar_paquete(paquete_master);
-
+	
 	liberar_conexion(logger, conexion_storage);
 	liberar_conexion(logger, conexion_master);
 	// No se todavia cuando se termina el worker porque puede conectarse y desconectarse varias veces
-	//terminar_programa(conexion_master, logger, config);
+	// terminar_programa(conexion_master, logger, config);
 
     return 0;
 }

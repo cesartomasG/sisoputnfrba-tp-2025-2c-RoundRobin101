@@ -17,6 +17,20 @@ typedef enum {
     // agregar nuevos tipos aquí
 } op_code_t;
 
+// Instrucciones de las queries
+typedef enum {
+    CREATE,
+    TRUNCATE,
+    WRITE,
+    READ,
+    TAG,
+    COMMIT,
+    FLUSH,
+    DELETE,
+    END,
+    INVALID
+} tipo_instruccion_t;
+
 typedef struct {
     int size;
     void* stream;
