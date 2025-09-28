@@ -4,6 +4,8 @@
 #include "manejar_query_control.h"
 #include "manejar_worker.h"
 #include "master_globals.h"
+#include "master_structures.h"
+#include "planificador.h"
 
 t_log* logger;
 
@@ -12,6 +14,11 @@ int query_id_counter = 0;
 
 // Mutex para proteger el acceso a la variable global
 pthread_mutex_t mutex_query_id;
+
+t_list* COLA_READY; 
+pthread_mutex_t MUTEX_COLA_READY; 
+sem_t SEM_TRABAJO_DISPONIBLE; 
+
 
 // Para resolver el consumo y envio de querys,
 // vamos a tener listas globales gestionadas por mutex y semaforos, un hilo de planificacion, y hilos por cada worker y query control
@@ -67,6 +74,18 @@ int main(int argc, char* argv[]) {
     algoritmo_planificacion = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     tiempo_aging = config_get_string_value(config, "TIEMPO_AGING");
 
+    char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
+
+    if (strcmp(algoritmo, "FIFO") == 0) {
+        g_selector_pcb = &planificador_fifo;
+    } else if (strcmp(algoritmo, "PRIORIDAD") == 0 || strcmp(algoritmo, "AGING") == 0) {
+        //queda pendiente revisar esa planificacion y ver donde almacenar el aging
+        g_selector_pcb = &planificador_prioridad;
+    } else {
+        log_error(logger, "Algoritmo de planificación no reconocido. Usando FIFO por defecto.");
+        g_selector_pcb = &planificador_fifo;
+    }
+
 
     // Loggeamos el valor de config
 	log_trace(logger, "%s", config_get_string_value(config, "LOG_LEVEL"));
@@ -86,6 +105,12 @@ int main(int argc, char* argv[]) {
         log_error(logger, "Error al inicializar el mutex.");
         return 1;
     }
+
+    // Inicializacion de la cola y la sincronizacion
+    COLA_READY = list_create();
+    pthread_mutex_init(&MUTEX_COLA_READY, NULL);
+    // Semaforo binario o contador, inicializado en 0 (no hay PCBs listos)
+    sem_init(&SEM_TRABAJO_DISPONIBLE, 0, 0); 
 
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);

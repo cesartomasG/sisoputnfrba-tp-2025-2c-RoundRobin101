@@ -2,7 +2,6 @@
 #define MASTER_STRUCTURES_H
 
 #include <commons/collections/list.h> // Si usas listas de commons
-
 typedef enum {
     READY,
     EXEC,
@@ -17,5 +16,7 @@ typedef struct {
     char* path_archivo_query;
     // int socket_query_control;
 } t_pcb_query;
+
+typedef t_pcb_query* (*t_algoritmo_selector)(t_list* cola_ready);
 
 #endif // MASTER_STRUCTURES_H

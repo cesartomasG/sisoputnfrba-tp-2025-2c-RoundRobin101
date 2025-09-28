@@ -38,13 +38,42 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     log_trace(logger, "[Query %d] Prioridad recibida: %d", pcb->id_query, pcb->prioridad);
     eliminar_paquete(paquete_prio);
 
+    // TODO agregar cantidad de workers actuales al log
     log_info(logger, "## Se conecta un Query Control para ejecutar la Query"
          "%s con prioridad %d - Id asignado: %d. Nivel multiprogramación <CANTIDAD>",
          pcb->path_archivo_query, pcb->prioridad, pcb->id_query);
 
+    
     // 4. Agregar a la cola de Ready y aguardar
-    // agregar_a_cola_ready(pcb);
-    // aguardar_resultados(fd_cliente); // Bloquear este hilo hasta tener el resultado
+    agregar_a_cola_ready(pcb);
+    //aguardar_resultados();
+
+    /*
+    // ... Código de recepción de PATH y PRIORIDAD ...
+
+    // Asocia el FD del cliente al PCB para saber a dónde enviar el resultado
+    pcb->fd_cliente = fd_cliente; 
+
+
+    // 6. BLOQUEO: Espera a que el Worker despierte este hilo con el resultado
+    // (Esto requiere un mecanismo de sincronización que bloquee este hilo:
+    //  - Podrías usar una Variable Condición específica para este PCB o FD,
+    //  - o simplemente el hilo queda bloqueado en 'recibir_paquete' esperando la respuesta
+    //    del Worker, aunque esto es menos robusto.)
+    
+    // Simplificado por ahora (requiere más lógica de sincronización):
+    // aguardar_resultados(pcb); 
+    
+    // ... El hilo despierta aquí ...
+    log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
+    // ... Enviar resultado al cliente usando fd_cliente ...
+    
+    free(pcb);
+    liberar_conexion(logger, fd_cliente);    
+    */
+
+
+
 
     // ... y al final, manejar la desconexión
     log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
@@ -62,3 +91,12 @@ int obtener_proximo_id_query() {
     
     return nuevo_id;
 }
+
+void agregar_a_cola_ready(t_pcb_query* pcb) {
+    pthread_mutex_lock(&MUTEX_COLA_READY);
+    list_add(COLA_READY, pcb);
+    pthread_mutex_unlock(&MUTEX_COLA_READY);
+
+    sem_post(&SEM_TRABAJO_DISPONIBLE); 
+}
+
