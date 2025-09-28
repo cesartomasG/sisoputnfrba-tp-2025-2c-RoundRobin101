@@ -15,7 +15,7 @@ void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_
     while (getline(&linea, &len, query) != -1) {
         char **instruccion = string_n_split(linea, 2, " ");
         log_info(logger, "## Query %d: FETCH - Program Counter: %d - Instrucción: %s", query_id, program_counter, instruccion[0]);
-        tipo_instruccion_t tipo_instruccion = obtener_tipo_instruccion(instruccion[0]);
+        op_code_t tipo_instruccion = obtener_tipo_instruccion(instruccion[0]);
         if (tipo_instruccion == INVALID) {
             log_warning(logger, "Instrucción inválida o vacía");
             return;
@@ -28,7 +28,7 @@ void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_
     fclose(query);
 }
 
-tipo_instruccion_t obtener_tipo_instruccion(const char* str) {
+op_code_t obtener_tipo_instruccion(const char* str) {
     if (strcmp(str, "CREATE") == 0) return CREATE;
     if (strcmp(str, "TRUNCATE") == 0) return TRUNCATE;
     if (strcmp(str, "WRITE") == 0) return WRITE;
@@ -41,7 +41,7 @@ tipo_instruccion_t obtener_tipo_instruccion(const char* str) {
     return INVALID;
 }
 
-void realizar_instruccion(t_log* logger, tipo_instruccion_t tipo_instruccion, char* linea, int query_id, int conexion_storage) {
+void realizar_instruccion(t_log* logger, op_code_t tipo_instruccion, char* linea, int query_id, int conexion_storage) {
     switch(tipo_instruccion) {
         case CREATE:
         case DELETE:
