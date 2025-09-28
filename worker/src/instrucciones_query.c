@@ -1,8 +1,31 @@
 #include "instrucciones_query.h"
+#include "utils/conexiones.h"
 
 void instruccion_create(t_log* logger, char* nombre_file, char* tag, int query_id, int conexion_storage){
 // Formato: CREATE <NOMBRE_FILE>:<TAG>
 // La instrucción CREATE solicitará al módulo Storage la creación de un nuevo File con el Tag recibido por parámetro y con tamaño 0.
+
+// Log de inicio
+log_info(logger, "Query %d: CREATE - File: %s, Tag: %s", query_id, nombre_file, tag);
+
+// Creo buffer inicial
+t_buffer* buffer = buffer_create(1);  // tamaño inicial pequeño
+int offset = 0;
+
+// Agrego datos al buffer (nombre_file y tag)
+buffer_add_string(buffer, &offset, nombre_file);
+buffer_add_string(buffer, &offset, tag);
+
+// Creo paquete con op_code CREATE
+t_paquete* paquete = crear_paquete(CREATE, buffer);
+
+// Envío paquete al módulo Storage
+enviar_paquete(logger, paquete, conexion_storage);
+
+// Libero memoria del paquete
+eliminar_paquete(paquete);
+
+log_info(logger, "Query %d: CREATE enviado al Storage correctamente", query_id);
 
 }
 

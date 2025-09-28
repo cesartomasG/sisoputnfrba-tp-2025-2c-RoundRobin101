@@ -21,7 +21,7 @@ void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_
             return;
         }
         realizar_instruccion(logger, tipo_instruccion, instruccion[1], query_id, conexion_storage);
-        log_info(logger, "Instrucción realizada: ## Query %d: - Instrucción realizada: %s\n", query_id, instruccion[0]);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s\n", query_id, instruccion[0]);
         string_array_destroy(instruccion);
         program_counter++;
     }
@@ -50,7 +50,7 @@ void realizar_instruccion(t_log* logger, tipo_instruccion_t tipo_instruccion, ch
             {     
                 char **instruccion = string_n_split(linea, 2, ":");
                 log_info(logger, "Nombre file: %s, Tag: %s", instruccion[0], instruccion[1]);
-                instruccion_create(logger, instruccion[0], instruccion[1], query_id, conexion_storage);
+                instruccion_commit(logger, instruccion[0], instruccion[1], query_id, conexion_storage);
                 string_array_destroy(instruccion);
             }
             break;
