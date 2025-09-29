@@ -14,21 +14,101 @@ void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_
     int program_counter = 0;
     while (getline(&linea, &len, query) != -1) {
         char **instruccion = string_n_split(linea, 2, " ");
-        log_info(logger, "## Query %d: FETCH - Program Counter: %d - Instrucción: %s", query_id, program_counter, instruccion[0]);
-        op_code_t tipo_instruccion = obtener_tipo_instruccion(instruccion[0]);
-        if (tipo_instruccion == INVALID) {
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - Instrucción: %s", query_id, program_counter, linea);
+        op_code_t op = str_to_op(instruccion[0]);
+        if (op == INVALID) {
             log_warning(logger, "Instrucción inválida o vacía");
             return;
         }
-        realizar_instruccion(logger, tipo_instruccion, instruccion[1], query_id, conexion_storage);
-        log_info(logger, "## Query %d: - Instrucción realizada: %s\n", query_id, instruccion[0]);
+        if(op != END)
+            realizar_instruccion(logger, op, instruccion[1], query_id, conexion_storage);
+        else{
+            // Acá agregar envío END a master
+            // Podemos hacer que realizar_query() devuelva op_code_t: END y se envío info a master
+        }
         string_array_destroy(instruccion);
         program_counter++;
     }
     fclose(query);
 }
 
-op_code_t obtener_tipo_instruccion(const char* str) {
+
+void realizar_instruccion(t_log* logger, op_code_t op, char* linea, int query_id, int conexion_storage){
+    char **instruccion;
+    t_buffer* buffer = buffer_create(0);
+	int offset = 0;
+
+    // Creamos el buffer según la instruccion
+    if(op != TAG){
+        instruccion = string_n_split(linea, 2, ":"); 
+        buffer_add_string(buffer, &offset, instruccion[0]); // nombre_file
+        log_info(logger, "Nombre file: %s", instruccion[0]);
+        if(op == CREATE || op == COMMIT || op == DELETE || op == FLUSH){
+            buffer_add_string(buffer, &offset, instruccion[1]); // tag
+            log_info(logger, "Tag: %s", instruccion[1]);
+        }else{ // TRUNCATE, WRITE, READ
+            instruccion = string_n_split(instruccion[1], 3, " ");
+            buffer_add_string(buffer, &offset, instruccion[0]); // tag
+            log_info(logger, "Tag: %s", instruccion[0]);
+	        buffer_add_uint32(buffer, &offset, (uint32_t)atoi(instruccion[1])); // tamaño o dirección_base
+            log_info(logger, "Tamaño/dirección base: %d", (uint32_t)atoi(instruccion[1]));
+            if(op == WRITE){ // WRITE
+                buffer_add_string(buffer, &offset, instruccion[2]); // contenido
+                log_info(logger, "Contenido: %s", instruccion[2]);
+            }
+            if(op == READ){ // READ
+                buffer_add_uint32(buffer, &offset, (uint32_t)atoi(instruccion[2])); // tamaño
+                log_info(logger, "Tamaño: %d", (uint32_t)atoi(instruccion[2]));
+            }
+        }
+    }else { // TAG
+        instruccion = string_n_split(linea, 2, " ");
+        char **origen = string_n_split(instruccion[0], 2, ":");
+        char **destino = string_n_split(instruccion[1], 2, ":");
+        log_info(logger, "Tag origen - Nombre file: %s, Tag: %s ", origen[0], origen[1]);
+        log_info(logger, "Tag destino - Nombre file: %s, Tag: %s ", destino[0], destino[1]);
+        
+        buffer_add_string(buffer, &offset, origen[0]); // nombre_file_origen
+        log_info(logger, "Nombre file origen: %s", origen[0]);
+	    buffer_add_string(buffer, &offset, origen[1]); // tag_origen
+        log_info(logger, "Tag origen: %s", origen[1]);
+        buffer_add_string(buffer, &offset, destino[0]); // nombre_file_destino
+        log_info(logger, "Nombre file destino: %s", destino[0]);
+	    buffer_add_string(buffer, &offset, destino[1]); // tag_destino
+        log_info(logger, "Tag destino: %s", destino[1]);
+
+        string_array_destroy(origen);
+        string_array_destroy(destino);
+    }
+    string_array_destroy(instruccion);
+
+    /* 
+        ACA TENEMOS EL BUFFER ARMADO SEGUN LA INSTRUCCION.
+        Las instrucciones que requieran leer la memoria interna pueden ir acá
+        (WRITE, READ, FLUSH)
+    */
+
+    // Enviamos el paquete
+    t_paquete* paquete = crear_paquete(op, buffer);
+	enviar_paquete(logger, paquete, conexion_storage);
+	eliminar_paquete(paquete);
+
+    // Validamos respuesta
+    t_paquete* resp = recibir_paquete(logger, conexion_storage);
+    if (!resp) { 
+        log_error(logger, "## Query %d: No se recibió respuesta", query_id); 
+        return; 
+    }
+	if (resp->codigo_operacion == OPERATION_OK) 
+        log_info(logger, "## Query %d: Instrucción realizada: %s", query_id, op_to_str(op));
+	else 
+        log_warning(logger, "## Query %d: Respuesta inesperada op_code_t = %d", query_id, resp->codigo_operacion);
+	
+    eliminar_paquete(resp);
+}
+
+
+op_code_t str_to_op(const char* str) {
     if (strcmp(str, "CREATE") == 0) return CREATE;
     if (strcmp(str, "TRUNCATE") == 0) return TRUNCATE;
     if (strcmp(str, "WRITE") == 0) return WRITE;
@@ -41,72 +121,17 @@ op_code_t obtener_tipo_instruccion(const char* str) {
     return INVALID;
 }
 
-void realizar_instruccion(t_log* logger, op_code_t tipo_instruccion, char* linea, int query_id, int conexion_storage) {
-    switch(tipo_instruccion) {
-        case CREATE:
-        case DELETE:
-        case FLUSH:
-        case COMMIT:
-            {     
-                char **instruccion = string_n_split(linea, 2, ":");
-                log_info(logger, "Nombre file: %s, Tag: %s", instruccion[0], instruccion[1]);
-                instruccion_commit(logger, instruccion[0], instruccion[1], query_id, conexion_storage);
-                string_array_destroy(instruccion);
-            }
-            break;
-        case TRUNCATE:
-            {
-                char **nombre_file = string_n_split(linea, 2, ":");
-                char **info = string_n_split(nombre_file[1], 2, " ");
-                log_info(logger, "Nombre file: %s, Tag: %s, Tamaño: %s", nombre_file[0], info[0], info[1]);
-                instruccion_truncate(logger, nombre_file[0], info[0], atoi(info[1]), query_id, conexion_storage);
-                string_array_destroy(info);
-                string_array_destroy(nombre_file);
-            }
-            break;
-        case WRITE:
-            {
-                char **nombre_file = string_n_split(linea, 2, ":");
-                char **tag_direccion_contenido = string_n_split(nombre_file[1], 3, " ");
-                log_info(logger, "Query %d: Acción: WRITE - Dirección Física: %s - Valor: %s", query_id, tag_direccion_contenido[1], tag_direccion_contenido[2]);
-                instruccion_write(logger, nombre_file[0], tag_direccion_contenido[0], atoi(tag_direccion_contenido[1]), tag_direccion_contenido[2], query_id, conexion_storage);
-                string_array_destroy(nombre_file);
-                string_array_destroy(tag_direccion_contenido);
-            }
-            break;
-        case READ:
-            {
-                char **nombre_file = string_n_split(linea, 2, ":");
-                char **info = string_n_split(nombre_file[1], 3, " ");
-                log_info(logger, "Query %d: Acción: READ - Dirección Física: %s - Tamaño: %s", query_id, info[1], info[2]);
-                instruccion_read(logger, nombre_file[0], info[0], atoi(info[1]), atoi(info[2]), query_id, conexion_storage);
-                string_array_destroy(nombre_file);
-                string_array_destroy(info);
-            }
-            break;
-        case TAG:
-            {
-                char **tags = string_n_split(linea, 2, " ");
-                char **tag_origen = string_n_split(tags[0], 2, ":");
-                char **tag_destino = string_n_split(tags[1], 2, ":");
-                string_array_destroy(tags);
-                log_info(logger, "Tag origen - Nombre file: %s, Tag: %s ", tag_origen[0], tag_origen[1]);
-                log_info(logger, "Tag destino - Nombre file: %s, Tag: %s ", tag_destino[0], tag_destino[1]);
-                instruccion_tag(logger, tag_origen[0], tag_origen[1], tag_destino[0], tag_destino[1], query_id, conexion_storage);
-                string_array_destroy(tag_origen);
-                string_array_destroy(tag_destino);
-            }
-            break;
-        case END:
-            {
-                instruccion_end(logger, query_id);
-            }
-            break;
-        default:
-            log_warning(logger, "Instrucción desconocida: %s", linea);
-            break;
+const char* op_to_str(op_code_t op) {
+    switch(op) {
+        case CREATE:    return "CREATE";
+        case TRUNCATE:  return "TRUNCATE";
+        case WRITE:     return "WRITE";
+        case READ:      return "READ";
+        case TAG:       return "TAG";
+        case COMMIT:    return "COMMIT";
+        case FLUSH:     return "FLUSH";
+        case DELETE:    return "DELETE";
+        case END:       return "END";
+        default:        return "UNKNOWN";
     }
 }
-
-
-

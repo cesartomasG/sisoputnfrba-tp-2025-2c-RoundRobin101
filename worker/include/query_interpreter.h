@@ -7,11 +7,12 @@
 #include <commons/log.h>
 #include <commons/string.h>
 #include <commons/config.h>
-#include "instrucciones_query.h"
 #include <utils/protocolo.h>
+#include <utils/conexiones.h>
 
 void realizar_query(t_log* logger, char* path_query, int query_id, int conexion_storage);
-op_code_t obtener_tipo_instruccion(const char* instruccion);
-void realizar_instruccion(t_log* logger, op_code_t instruccion, char* linea, int query_id, int conexion_storage);
+void realizar_instruccion(t_log* logger, op_code_t op, char* linea, int query_id, int conexion_storage);
+op_code_t str_to_op(const char* instruccion);
+const char* op_to_str(op_code_t op);
 
 #endif

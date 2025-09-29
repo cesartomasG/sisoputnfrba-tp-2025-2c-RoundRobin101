@@ -1,8 +1,9 @@
-#include "instrucciones_query.h"
 #include "innit.h"
 #include <stdio.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include "query_interpreter.h"
+
 
 
 int main() {
@@ -14,11 +15,22 @@ int main() {
 
     realizar_query(logger, "tests/query_test.txt", 1, 0);
 
-    char *token = "WRITE MATERIAS:V2 0 SISTEMAS_OPERATIVOS_2";
-    printf("\nToken: '%s':\n", token);
+    char *token = "<TAG>";
+    char *token2 = "<ASSAFSAF> 132323 adssad";
+    printf("\nToken: '%s':\n", token); 
 
-    char **partes = string_n_split(token, 2, " ");
+    char **partes = string_n_split(token, 3, " ");
     printf("Partes:\n");
+        for (int i = 0; partes[i] != NULL; i++) {
+            printf("- '%s'", partes[i]);
+            if (partes[i + 1] != NULL) {
+                printf("\n");
+            }
+        }
+    printf("\n");
+
+    partes = string_n_split(token2, 3, " ");
+    printf("Partes 2:\n");
         for (int i = 0; partes[i] != NULL; i++) {
             printf("- '%s'", partes[i]);
             if (partes[i + 1] != NULL) {
