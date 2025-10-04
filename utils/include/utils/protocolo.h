@@ -15,6 +15,7 @@ typedef enum {
     PATH = 4,
     PRIORIDAD = 5,
     PCB = 6,
+    QUERY_RESULT = 7
     // agregar nuevos tipos aquí
 } op_code_t;
 

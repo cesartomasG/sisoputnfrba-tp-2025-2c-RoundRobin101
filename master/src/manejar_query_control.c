@@ -7,10 +7,14 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     int id_query = obtener_proximo_id_query();
     log_trace(logger, "ID asignado al Query_Control: %d", id_query);
 
+    pthread_mutex_t* mutex_proceso;
+    pthread_mutex_init(mutex_proceso, NULL);
+
     t_pcb_query* pcb = malloc(sizeof(t_pcb_query));
     pcb->id_query = id_query;
     pcb->estado = READY;
     pcb->path_archivo_query = NULL;
+    pcb->mutex = mutex_proceso;
 
     // 2. Recibir PATH
     t_paquete* paquete_path = recibir_paquete(logger, fd_cliente);
@@ -46,11 +50,10 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     
     // 4. Agregar a la cola de Ready y aguardar
     agregar_a_cola_ready(pcb);
-    //aguardar_resultados();
+    pthread_mutex_lock(pcb->mutex);
 
     /*
     // ... Código de recepción de PATH y PRIORIDAD ...
-
     // Asocia el FD del cliente al PCB para saber a dónde enviar el resultado
     pcb->fd_cliente = fd_cliente; 
 
@@ -62,19 +65,13 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     //    del Worker, aunque esto es menos robusto.)
     
     // Simplificado por ahora (requiere más lógica de sincronización):
-    // aguardar_resultados(pcb); 
-    
-    // ... El hilo despierta aquí ...
-    log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
-    // ... Enviar resultado al cliente usando fd_cliente ...
-    
-    free(pcb);
-    liberar_conexion(logger, fd_cliente);    
     */
+    
+    // acá query control se despierta y manda la respuesta al fd correspondiente:
+    log_debug(logger, "[MASTER] respuesta del worker.", pcb->result);
+    send_query_result(logger, fd_cliente, pcb->result);
 
-
-
-
+    // ... El hilo despierta aquí ...
     // ... y al final, manejar la desconexión
     log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
     free(pcb);
@@ -100,3 +97,7 @@ void agregar_a_cola_ready(t_pcb_query* pcb) {
     sem_post(&SEM_TRABAJO_DISPONIBLE); 
 }
 
+char* aguardar_resultados(t_log* logger, int fd_cliente, t_pcb_query* pcb) {
+    t_paquete* paquete = recibir_paquete(logger, fd_cliente);
+    return recv_query_result(logger, paquete);
+}

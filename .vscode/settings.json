@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "list.h": "c",
+        "conexiones.h": "c",
+        "netdb.h": "c"
+    }
+}

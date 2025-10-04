@@ -1,5 +1,6 @@
 #include <utils/conexiones.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include "innit.h"
 #include "manejar_query_control.h"
 #include "manejar_worker.h"
@@ -17,6 +18,13 @@ pthread_mutex_t mutex_query_id;
 
 t_list* COLA_READY; 
 pthread_mutex_t MUTEX_COLA_READY; 
+
+t_list* COLA_EXEC; 
+pthread_mutex_t MUTEX_COLA_EXEC; 
+
+t_list* COLA_EXIT; 
+pthread_mutex_t MUTEX_COLA_EXIT; 
+
 sem_t SEM_TRABAJO_DISPONIBLE; 
 
 

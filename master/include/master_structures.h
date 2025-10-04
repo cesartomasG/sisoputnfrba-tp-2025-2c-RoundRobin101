@@ -14,9 +14,12 @@ typedef struct {
     int prioridad;
     int program_counter;
     char* path_archivo_query;
+    pthread_mutex_t* mutex;
+    void* result;
     // int socket_query_control;
 } t_pcb_query;
 
 typedef t_pcb_query* (*t_algoritmo_selector)(t_list* cola_ready);
 
 #endif // MASTER_STRUCTURES_H
+
