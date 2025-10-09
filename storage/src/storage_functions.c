@@ -1,4 +1,4 @@
-#include "storage_init.h"
+#include "storage_functions.h"
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -8,6 +8,36 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <commons/crypto.h>
+#include <sys/mman.h>
+
+char* calcular_md5_bloque(const char* ruta_bloque, size_t block_size) {
+    int fd = open(ruta_bloque, O_RDONLY);
+    if (fd == -1) {
+        fprintf(stderr, "Error abriendo %s: %s\n", ruta_bloque, strerror(errno));
+        return NULL;
+    }
+
+    char* buffer = malloc(block_size);
+    if (!buffer) {
+        close(fd);
+        fprintf(stderr, "No hay memoria para leer bloque\n");
+        return NULL;
+    }
+
+    ssize_t leidos = read(fd, buffer, block_size);
+    close(fd);
+    if (leidos != (ssize_t)block_size) {
+        fprintf(stderr, "Lectura incompleta del bloque (esperaba %zu, leí %zd)\n", block_size, leidos);
+        free(buffer);
+        return NULL;
+    }
+
+    char* md5_hex = crypto_md5(buffer, block_size);
+    free(buffer);
+
+    return md5_hex; // el caller hace free()
+}
 
 // ------------------------------------------------------------
 // Elimina recursivamente un directorio SIN borrar el superblock.
@@ -104,6 +134,85 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
     }
     log_trace(logger, "Bloques físicos inicializados (%d bloques de %d bytes)", total_blocks, block_size);
 
+    
+    // ============================================================
+    // CREACIÓN DEL initial_file:BASE
+    // ============================================================
+
+    // 1. Llenar bloque físico 0 con '0'
+    char ruta_bloque0[PATH_MAX];
+    snprintf(ruta_bloque0, sizeof(ruta_bloque0), "%s/%s/block%04d.dat", base_path, DIR_PHYSICAL, 0);
+    int fd0 = open(ruta_bloque0, O_RDWR);
+    if (fd0 == -1) {
+        log_error(logger, "Error abriendo bloque 0: %s", strerror(errno));
+        return -1;
+    }
+    char* relleno = malloc(block_size);
+    memset(relleno, '0', block_size);
+    write(fd0, relleno, block_size);
+    free(relleno);
+    close(fd0);
+    log_trace(logger, "Bloque 0 inicializado con '0'");
+
+    // 2. Marcar bloque 0 en el bitmap
+    snprintf(ruta, sizeof(ruta), "%s/%s", base_path, BITMAP_FILE);
+    bitmap_fd = open(ruta, O_RDWR);
+    unsigned char byte0;
+    read(bitmap_fd, &byte0, 1);
+    byte0 |= 1 << 0; // set bit 0
+    lseek(bitmap_fd, 0, SEEK_SET);
+    write(bitmap_fd, &byte0, 1);
+    close(bitmap_fd);
+    log_trace(logger, "Bitmap actualizado: bloque 0 ocupado");
+
+    // 3. Crear estructura de directorios lógica
+    char ruta_initial[PATH_MAX], ruta_base[PATH_MAX], ruta_logical[PATH_MAX];
+    snprintf(ruta_initial, sizeof(ruta_initial), "%s/%s/%s", base_path, DIR_FILES, "initial_file");
+    snprintf(ruta_base, sizeof(ruta_base), "%s/%s", ruta_initial, "BASE");
+    snprintf(ruta_logical, sizeof(ruta_logical), "%s/%s", ruta_base, "logical_blocks");
+    mkdir(ruta_initial, 0777);
+    mkdir(ruta_base, 0777);
+    mkdir(ruta_logical, 0777);
+    log_trace(logger, "Estructura lógica creada para initial_file:BASE");
+
+    // 4. Crear hard link bloque físico -> bloque lógico
+    char ruta_logico0[PATH_MAX];
+    snprintf(ruta_logico0, sizeof(ruta_logico0), "%s/000000.dat", ruta_logical);
+    if (link(ruta_bloque0, ruta_logico0) == -1) {
+        log_error(logger, "Error creando hard link: %s", strerror(errno));
+        return -1;
+    }
+    log_trace(logger, "Hard link creado: %s -> %s", ruta_logico0, ruta_bloque0);
+
+    // 5. Crear metadata.config
+    char ruta_metadata[PATH_MAX];
+    snprintf(ruta_metadata, sizeof(ruta_metadata), "%s/metadata.config", ruta_base);
+    FILE* metadata = fopen(ruta_metadata, "w");
+    if (metadata) {
+        fprintf(metadata, "BLOQUES=[0]\n");
+        fprintf(metadata, "TAMANIO=%d\n", block_size);
+        fclose(metadata);
+        log_trace(logger, "metadata.config creado");
+    }
+
+    // 6. Actualizar hash index (MD5 real del bloque 0)
+    // Calcular MD5 del bloque 0
+    char* md5_hex = calcular_md5_bloque(ruta_bloque0, block_size);
+    if (!md5_hex) {
+        log_error(logger, "No se pudo calcular MD5 del bloque 0");
+    } else {
+        // Escribir en el HASH_INDEX_FILE
+        snprintf(ruta, sizeof(ruta), "%s/%s", base_path, HASH_INDEX_FILE);
+        hash = fopen(ruta, "a");
+        if (hash) {
+            fprintf(hash, "0=%s\n", md5_hex);
+            fclose(hash);
+            log_trace(logger, "Hash index actualizado para bloque 0: %s", md5_hex);
+        } else {
+            log_error(logger, "Error abriendo %s para escribir hash: %s", ruta, strerror(errno));
+        }
+        free(md5_hex); // liberar memoria
+    }
     return 0;
 }
 
@@ -148,7 +257,25 @@ int inicializar_storage(char* punto_montaje, char* fresh_start, t_log* logger, i
 
     } else {
         log_trace(logger, "FRESH_START=FALSE → montando estructura existente");
-        // No se crea ni borra nada, solo se usan los valores del superblock
+        // Lógica que iría en el else (FRESH_START=FALSE)
+
+        // 1. Abrir el archivo bitmap existente
+        char ruta_bitmap[PATH_MAX];
+        snprintf(ruta_bitmap, sizeof(ruta_bitmap), "%s/%s", punto_montaje, BITMAP_FILE);
+        int bitmap_fd = open(ruta_bitmap, O_RDWR);
+
+        // 2. Calcular el tamaño
+        size_t bitmap_bytes = (*total_blocks) / 8; 
+
+        // 3. Mapear a memoria
+        void* bitmap_memoria = mmap(NULL, bitmap_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, bitmap_fd, 0);
+
+        // 4. Guardar 'bitmap_memoria' en una estructura global de tu Storage.
+
+        //TODO: guardar bitmap_memoria en estructura global
+
+        close(bitmap_fd);
+        log_trace(logger, "Bitmap mapeado a memoria para uso");
     }
 
     return 0;

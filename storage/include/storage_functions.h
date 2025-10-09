@@ -1,5 +1,5 @@
-#ifndef STORAGE_INIT_H_
-#define STORAGE_INIT_H_
+#ifndef STORAGE_FUNCTIONS_H_
+#define STORAGE_FUNCTIONS_H_
 
 #include <commons/log.h>
 #include <commons/config.h>
@@ -17,5 +17,6 @@
  * Si es "FALSE", solo monta la estructura ya existente.
  */
 int inicializar_storage(char* punto_montaje, char* fresh_start, t_log* logger, int* block_size, int* total_blocks);
+char* calcular_md5_bloque(const char* ruta_bloque, size_t block_size);
 
-#endif /* STORAGE_INIT_H_ */
+#endif /* STORAGE_FUNCTIONS_H_ */

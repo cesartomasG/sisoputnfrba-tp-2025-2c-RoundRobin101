@@ -1,10 +1,11 @@
 #include "innit.h"
-#include "storage_init.h"
+#include "storage_functions.h"
+#include <pthread.h>
 
 t_log* logger;
 
-void manejar_cliente(void* arg) {
-    int fd_cliente = (int) arg;
+void* manejar_cliente(void* arg) {
+    int fd_cliente = *(int*) arg;
     
     log_debug(logger, "Se conectó un Worker. mostrando ID.");
     // Aquí la lógica para mostrar un ID
@@ -51,7 +52,7 @@ int main(void) {
     log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
     log_debug(logger, "El puerto es: %s", puerto_escucha);
     log_debug(logger, "Fresh start: %s", fresh_start);
-    log_debug(logger, "Punto de montaje: %d", punto_montaje);
+    log_debug(logger, "Punto de montaje: %s", punto_montaje);
     log_debug(logger, "Retardo operacion: %d", retardo_operacion);
     log_debug(logger, "Retardo acceso bloque: %d", retardo_acceso_bloque);
 
@@ -75,10 +76,10 @@ int main(void) {
     log_debug(logger, "Montaje inicializado correctamente.");
 
 	while (1) {
-        int fd_cliente = esperar_cliente(logger, socket_escucha);
+        int* fd_cliente = esperar_cliente(logger, socket_escucha);
         if (fd_cliente != -1) {
             pthread_t thread;
-            pthread_create(&thread, NULL, (void*) manejar_cliente, (void*) fd_cliente);
+            pthread_create(&thread, NULL, manejar_cliente, fd_cliente);
             pthread_detach(thread);
         } else{
             log_error(logger, "Error al aceptar worker");
