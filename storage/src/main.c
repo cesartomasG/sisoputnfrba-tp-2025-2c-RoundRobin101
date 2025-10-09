@@ -3,17 +3,18 @@
 #include <pthread.h>
 
 t_log* logger;
+int block_size;
+int total_blocks;
 
 void* manejar_cliente(void* arg) {
     int fd_cliente = *(int*) arg;
-    
+    free(arg);
+
     log_debug(logger, "Se conectó un Worker. mostrando ID.");
-    // Aquí la lógica para mostrar un ID
 
-    send_valor_numerico(logger, fd_cliente, BLOCK_SIZE, 128); // Enviando un ID de ejemplo
+    send_valor_numerico(logger, fd_cliente, BLOCK_SIZE, block_size);
 
-/*
-    while(1) {
+    while (1) {
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
         if (paquete == NULL) {
             log_debug(logger, "Worker desconectado. Finalizando.");
@@ -21,13 +22,17 @@ void* manejar_cliente(void* arg) {
             break;
         }
 
-        switch (paquete->codigo_operacion) {
-            case 
-            // Agrega más casos para otros tipos de mensajes
+        op_code_t op = paquete->codigo_operacion;
+        if (op >= CREATE && op <= END && storage_handlers[op] != NULL) {
+            storage_handlers[op](logger, fd_cliente, paquete);
+        } else {
+            log_error(logger, "Operacion desconocida recibida: %d", op);
         }
+
         eliminar_paquete(paquete);
     }
-    */
+
+    return NULL;
 }
 
 int main(void) {
@@ -66,8 +71,7 @@ int main(void) {
 
     // linea para crear la ruta storage con un superconfig de ejemplo
     // mkdir /home/utnso/storage && echo -e "FS_SIZE=4096\nBLOCK_SIZE=128" > /home/utnso/storage/superblock.config
-    int block_size;
-    int total_blocks;
+    
     if (inicializar_storage(punto_montaje, fresh_start, logger, &block_size, &total_blocks)==-1){
         log_error(logger, "Fallo el montaje.");
         terminar_programa(socket_escucha, logger, config);
