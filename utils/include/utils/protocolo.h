@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 typedef enum {
+    INVALID = -1,
     QUERY_CONTROL = 1,
     WORKER = 2,
     BLOCK_SIZE = 3,
@@ -16,7 +17,18 @@ typedef enum {
     PRIORIDAD = 5,
     PCB = 6,
     QUERY_RESULT = 7
-    // agregar nuevos tipos aquí
+    // Códigos para operaciones entre Worker <-> Storage
+    CREATE = 8,
+    TRUNCATE = 9,
+    WRITE = 10,
+    READ = 11,
+    READ_RESPONSE = 12, // Storage -> Worker respuesta con contenido
+    TAG = 13,
+    COMMIT = 14,
+    FLUSH = 15,
+    DELETE = 16,
+    END = 17,
+    OPERATION_OK = 18,
 } op_code_t;
 
 typedef struct {
