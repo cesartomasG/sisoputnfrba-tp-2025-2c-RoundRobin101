@@ -27,6 +27,8 @@ pthread_mutex_t MUTEX_COLA_EXIT;
 
 sem_t SEM_TRABAJO_DISPONIBLE; 
 
+t_algoritmo_selector g_selector_pcb = NULL;
+
 
 // Para resolver el consumo y envio de querys,
 // vamos a tener listas globales gestionadas por mutex y semaforos, un hilo de planificacion, y hilos por cada worker y query control
@@ -86,7 +88,7 @@ int main(int argc, char* argv[]) {
 
     if (strcmp(algoritmo, "FIFO") == 0) {
         g_selector_pcb = &planificador_fifo;
-    } else if (strcmp(algoritmo, "PRIORIDAD") == 0 || strcmp(algoritmo, "AGING") == 0) {
+    } else if (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0) {
         //queda pendiente revisar esa planificacion y ver donde almacenar el aging
         g_selector_pcb = &planificador_prioridad;
     } else {

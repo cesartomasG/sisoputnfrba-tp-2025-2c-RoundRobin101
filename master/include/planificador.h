@@ -5,3 +5,5 @@
 
 t_pcb_query* planificador_fifo(t_list* cola_ready);
 t_pcb_query* planificador_prioridad(t_list* cola_ready);
+
+#endif // PLANIFICADOR_H_

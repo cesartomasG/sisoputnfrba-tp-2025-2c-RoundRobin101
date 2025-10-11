@@ -7,7 +7,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     int id_query = obtener_proximo_id_query();
     log_trace(logger, "ID asignado al Query_Control: %d", id_query);
 
-    pthread_mutex_t* mutex_proceso;
+    pthread_mutex_t* mutex_proceso = malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(mutex_proceso, NULL);
 
     t_pcb_query* pcb = malloc(sizeof(t_pcb_query));
@@ -54,9 +54,9 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
 
     /*
     // ... Código de recepción de PATH y PRIORIDAD ...
-    // Asocia el FD del cliente al PCB para saber a dónde enviar el resultado
+    // Asocia el FD del cliente al PCB para saber a dónde enviar el  resultado
     pcb->fd_cliente = fd_cliente; 
-
+ 
 
     // 6. BLOQUEO: Espera a que el Worker despierte este hilo con el resultado
     // (Esto requiere un mecanismo de sincronización que bloquee este hilo:
@@ -68,12 +68,16 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     */
     
     // acá query control se despierta y manda la respuesta al fd correspondiente:
-    log_debug(logger, "[MASTER] respuesta del worker.", pcb->result);
+    log_debug(logger, "[MASTER] respuesta del worker: %s.", pcb->result);
     send_query_result(logger, fd_cliente, pcb->result);
 
     // ... El hilo despierta aquí ...
     // ... y al final, manejar la desconexión
     log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
+
+    pthread_mutex_destroy(mutex_proceso);
+    free(mutex_proceso);
+    
     free(pcb);
     liberar_conexion(logger, fd_cliente);
 }

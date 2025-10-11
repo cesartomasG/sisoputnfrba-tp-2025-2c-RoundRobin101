@@ -149,7 +149,7 @@ char* recv_path(t_log* logger, t_paquete* paquete) {
     return path;
 }
 
-char* send_query_result(t_log* logger, int socket, char* result) {
+void send_query_result(t_log* logger, int socket, char* result) {
     log_trace(logger, "Enviando query result: %s", result);
 
     t_buffer* buffer = buffer_create(sizeof(uint32_t) + strlen(result) + 1);

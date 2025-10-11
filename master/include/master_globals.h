@@ -1,5 +1,6 @@
 #include <semaphore.h>
 #include <pthread.h>
+#include "master_structures.h"
 
 extern int query_id_counter;
 extern pthread_mutex_t mutex_query_id;
@@ -15,4 +16,4 @@ extern pthread_mutex_t MUTEX_COLA_EXIT;
 
 extern sem_t SEM_TRABAJO_DISPONIBLE; 
 
-t_algoritmo_selector g_selector_pcb; 
+extern t_algoritmo_selector g_selector_pcb; 

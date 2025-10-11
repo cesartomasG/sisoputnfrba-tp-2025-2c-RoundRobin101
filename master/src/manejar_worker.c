@@ -25,7 +25,8 @@ void manejar_worker(t_log* logger, int fd_cliente) {
         send_path(logger, fd_cliente, pcb_a_ejecutar->path_archivo_query);
 
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
-        char* result = recv_query_result(logger);
+        char* result = recv_query_result(logger, paquete);
+        pcb_a_ejecutar->result=result;
 
         //faltaría eliminar el pcb de EXEC
         // **Pasamos el proceso a EXIT**

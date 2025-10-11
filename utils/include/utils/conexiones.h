@@ -26,6 +26,9 @@ void send_path(t_log* logger, int socket, char* path);
 char* recv_path(t_log* logger, t_paquete* paquete);
 uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete); 
 
+void send_query_result(t_log* logger, int socket, char* result);
+char* recv_query_result(t_log* logger, t_paquete* paquete);
+
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion);
 t_paquete* recibir_paquete(t_log* logger, int socket_cliente);
 
