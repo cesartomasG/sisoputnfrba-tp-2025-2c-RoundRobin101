@@ -14,19 +14,21 @@ typedef enum {
     WORKER = 2,
     BLOCK_SIZE = 3,
     PATH = 4,
-    PCB = 5,
+    PRIORIDAD = 5,
+    PCB = 6,
+    QUERY_RESULT = 7
     // Códigos para operaciones entre Worker <-> Storage
-    CREATE = 6,
-    TRUNCATE = 7,
-    WRITE = 8,
-    READ = 9,
-    READ_RESPONSE = 10, // Storage -> Worker respuesta con contenido
-    TAG = 11,
-    COMMIT = 12,
-    FLUSH = 13,
-    DELETE = 14,
-    END = 15,
-    OPERATION_OK = 16,
+    CREATE = 8,
+    TRUNCATE = 9,
+    WRITE = 10,
+    READ = 11,
+    READ_RESPONSE = 12, // Storage -> Worker respuesta con contenido
+    TAG = 13,
+    COMMIT = 14,
+    FLUSH = 15,
+    DELETE = 16,
+    END = 17,
+    OPERATION_OK = 18,
 } op_code_t;
 
 typedef struct {
