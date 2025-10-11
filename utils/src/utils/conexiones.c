@@ -12,10 +12,7 @@ int crear_conexion(t_log* logger, char* ip, char* puerto) {
         return -1;
     }
 
-    int fd_conexion = crear_socket(logger,
-                                   server_info->ai_family,
-                                   server_info->ai_socktype,
-                                   server_info->ai_protocol);
+    int fd_conexion = crear_socket(logger, server_info->ai_family, server_info->ai_socktype, server_info->ai_protocol);
 
     if (conectar_socket(logger, fd_conexion, server_info->ai_addr, server_info->ai_addrlen) < 0) {
         freeaddrinfo(server_info);
@@ -24,6 +21,7 @@ int crear_conexion(t_log* logger, char* ip, char* puerto) {
 
     freeaddrinfo(server_info);
     log_trace(logger, "Conexión establecida (fd=%d)", fd_conexion);
+
     return fd_conexion;
 }
 
