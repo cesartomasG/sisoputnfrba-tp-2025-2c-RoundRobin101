@@ -124,10 +124,6 @@ uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete) {
     return valor;
 }
 
-
-
-
-
 void send_path(t_log* logger, int socket, char* path) {
     log_trace(logger, "Enviando path: %s", path);
 
@@ -153,6 +149,31 @@ char* recv_path(t_log* logger, t_paquete* paquete) {
     return path;
 }
 
+void send_query_result(t_log* logger, int socket, char* result) {
+    log_trace(logger, "Enviando query result: %s", result);
+
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) + strlen(result) + 1);
+    int offset = 0;
+    buffer_add_string(buffer, &offset, result);
+
+    t_paquete* paquete = crear_paquete(QUERY_RESULT, buffer);
+    enviar_paquete(logger, paquete, socket);
+    eliminar_paquete(paquete);
+}
+
+char* recv_query_result(t_log* logger, t_paquete* paquete) {
+    if (paquete->codigo_operacion != QUERY_RESULT) {
+        log_error(logger, "Se esperaba QUERY_RESULT pero llegó %d", paquete->codigo_operacion);
+        return NULL;
+    }
+
+    int offset = 0;
+    char* resultado = buffer_read_string(paquete->buffer, &offset); 
+    log_trace(logger, "Result recibido: %s", resultado);
+
+    return resultado;
+}
+
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion) {
     int bytes;
     void* a_enviar = serializar_paquete(logger, paquete, &bytes);
@@ -165,8 +186,6 @@ void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion) {
     }
     free(a_enviar);
 }
-
-
 
 t_paquete* recibir_paquete(t_log* logger, int socket_cliente) {
     int cod_op, size;

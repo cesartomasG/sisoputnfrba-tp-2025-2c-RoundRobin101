@@ -1,6 +1,5 @@
 #include "innit.h"
 
-
 t_config* iniciar_config(char* archivo_config)
 {
 	t_config* nuevo_config;

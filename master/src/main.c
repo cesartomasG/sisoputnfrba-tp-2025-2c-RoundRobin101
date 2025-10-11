@@ -1,18 +1,43 @@
 #include <utils/conexiones.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include "innit.h"
 #include "manejar_query_control.h"
 #include "manejar_worker.h"
+#include "master_globals.h"
+#include "master_structures.h"
+#include "planificador.h"
 
 t_log* logger;
+
+// Variable global para el ID de las Queries
+int query_id_counter = 0;
+
+// Mutex para proteger el acceso a la variable global
+pthread_mutex_t mutex_query_id;
+
+t_list* COLA_READY; 
+pthread_mutex_t MUTEX_COLA_READY; 
+
+t_list* COLA_EXEC; 
+pthread_mutex_t MUTEX_COLA_EXEC; 
+
+t_list* COLA_EXIT; 
+pthread_mutex_t MUTEX_COLA_EXIT; 
+
+sem_t SEM_TRABAJO_DISPONIBLE; 
+
+t_algoritmo_selector g_selector_pcb = NULL;
+
 
 // Para resolver el consumo y envio de querys,
 // vamos a tener listas globales gestionadas por mutex y semaforos, un hilo de planificacion, y hilos por cada worker y query control
 // Todo esto bajo una logica productor-consumidor
 // Por ahora para este checkpoint envio el path al worker de forma hardcodeada
 
-void manejar_cliente(void* arg) {
-    int fd_cliente = (int) arg;
+void* manejar_cliente(void* arg) {
+    int fd_cliente = *(int*)arg;
+    free(arg);
 
     // El primer paquete que recibimos es el de identificación
     t_paquete* paquete_inicial = recibir_paquete(logger, fd_cliente);
@@ -21,7 +46,7 @@ void manejar_cliente(void* arg) {
     if (paquete_inicial == NULL) {
         log_error(logger, "Cliente desconectado antes de la identificación.");
         liberar_conexion(logger, fd_cliente);
-        return;
+        return NULL;
     }
     
     // Inspeccionamos el código de operación para saber qué tipo de cliente es
@@ -42,6 +67,7 @@ void manejar_cliente(void* arg) {
             liberar_conexion(logger, fd_cliente);
             break;
     }
+    return NULL;
 }
 
 int main(int argc, char* argv[]) {
@@ -58,9 +84,21 @@ int main(int argc, char* argv[]) {
     algoritmo_planificacion = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     tiempo_aging = config_get_string_value(config, "TIEMPO_AGING");
 
+    char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
+
+    if (strcmp(algoritmo, "FIFO") == 0) {
+        g_selector_pcb = &planificador_fifo;
+    } else if (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0) {
+        //queda pendiente revisar esa planificacion y ver donde almacenar el aging
+        g_selector_pcb = &planificador_prioridad;
+    } else {
+        log_error(logger, "Algoritmo de planificación no reconocido. Usando FIFO por defecto.");
+        g_selector_pcb = &planificador_fifo;
+    }
+
 
     // Loggeamos el valor de config
-	log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
+	log_trace(logger, "%s", config_get_string_value(config, "LOG_LEVEL"));
 	log_debug(logger, "El puerto es: %s", puerto_escucha);
     log_debug(logger, "El algoritmo de planificacion es: %s", algoritmo_planificacion);
     log_debug(logger, "El tiempo de aging es: %s", tiempo_aging);
@@ -73,11 +111,26 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "MASTER iniciado en el puerto %s", puerto_escucha);
 
+    if (pthread_mutex_init(&mutex_query_id, NULL) != 0) {
+        log_error(logger, "Error al inicializar el mutex.");
+        return 1;
+    }
+
+    // Inicializacion de la cola y la sincronizacion
+    COLA_READY = list_create();
+    pthread_mutex_init(&MUTEX_COLA_READY, NULL);
+    // Semaforo binario o contador, inicializado en 0 (no hay PCBs listos)
+    sem_init(&SEM_TRABAJO_DISPONIBLE, 0, 0); 
+
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);
         if (fd_cliente != -1) {
+            int* fd_ptr = malloc(sizeof(int));
+            *fd_ptr = fd_cliente;
+
             pthread_t thread;
-            pthread_create(&thread, NULL, (void*) manejar_cliente, (void*) fd_cliente);
+            pthread_create(&thread, NULL, manejar_cliente, fd_ptr);
+
             pthread_detach(thread);
         } else{
             log_error(logger, "Error al aceptar cliente");
