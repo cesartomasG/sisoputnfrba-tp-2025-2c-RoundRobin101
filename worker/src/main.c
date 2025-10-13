@@ -1,27 +1,9 @@
-#include "../include/worker.h"
-#include "../include/memoria.h"
-#include "../include/interpreter.h"
-#include "../include/innit.h"
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
-#include <utils/conexiones.h>
+#include "worker.h"
 
-/*ORDEN
-
-Creamos Worker - 59
-Cargamos el config - 17
-Ejecutamos el Worker - 240
-Conexion al Storage - 96
-Conexion al Master - 132
-Manejar mensajes del Master - 192
-Ejecutar Query - 153
-Desalojar Query - 173
-Eliminamos la config del Worker - 47
-Eliminamos el Worker - 80
-Capturar señales de interrupcion de Worker - 10
-
-*/
+static worker_t* global_worker = NULL;
 
 worker_t* crear_worker(const char* config_path, uint32_t worker_id){
 
@@ -29,12 +11,15 @@ worker_t* crear_worker(const char* config_path, uint32_t worker_id){
 
     // Asignamos el id del Worker
     worker->worker_id = worker_id;
+
+    // Creamos el logger
+    worker->logger = crear_worker_logger(worker->config->log_level);
     
     // Cargamos la configuración
     worker->config = cargar_worker_config(config_path);
 
     if(!worker->config){
-        log_error(worker->config->logger, "Error al cargar el archivo de configuración");
+        log_error(worker->logger, "Error al cargar el archivo de configuración");
         free(worker);
         exit(EXIT_FAILURE);
     }
@@ -59,9 +44,33 @@ worker_t* crear_worker(const char* config_path, uint32_t worker_id){
     return worker;
 }
 
+t_log* crear_worker_logger(char* level_str){
+    bool log_level_is_default = false;
+    t_log_level level = log_level_from_string(level_str);
+
+    if (level == -1){
+        level = LOG_LEVEL_INFO;
+        log_level_is_default = true;
+    }
+
+    t_log* logger = log_create("worker.log", "WORKER", true, level);
+
+    // Solo logueamos la advertencia si el nivel fue forzado a default
+    if (log_level_is_default) {
+        log_warning(logger, "Nivel de log en la configuracion no es valido ('%s'). Usando 'INFO' por defecto.", level_str);
+    }
+
+    return logger
+}
+
 worker_config_t* cargar_worker_config(const char* config_path){
 
-    t_config* config = iniciar_config(config_path);
+    t_config* config = config_create(config_path);
+
+    if(config == NULL){
+        printf("No se pudo leer el archivo de configuración: %s", config_path);
+        return NULL;
+    }
 
     worker_config_t* worker_config = malloc(sizeof(worker_config_t));
 
@@ -82,8 +91,6 @@ worker_config_t* cargar_worker_config(const char* config_path){
         worker_config->algoritmo_reemplazo = ALGO_CLOCK_M;
     }
 
-    worker_config->logger = iniciar_logger(worker_config->log_level)
-
     log_info(worker_config->logger, "Configuración cargada exitosamente");
 
     return worker_config;
@@ -92,63 +99,61 @@ worker_config_t* cargar_worker_config(const char* config_path){
 int ejecutar_worker(worker_t* worker){
 
     global_worker = worker;
-    // signal(SIGINT, signal_handler_worker);
-    // signal(SIGTERM, signal_handler_worker);
-    
-    // Conectamos el Worker al módulo Storage
+    signal(SIGINT, signal_handler_worker);
+    signal(SIGTERM, signal_handler_worker);
 
     if(conexion_worker_storage(worker) < 0){
+        destruir_worker(worker);
         return EXIT_FAILURE;
     }
 
-    // Conectamos el Worker al módulo Master
-
     if(conexion_worker_master(worker) < 0){
+        destruir_worker(worker);
         return EXIT_FAILURE;
     }
 
     // Manejamos mensajes del Master
     administrar_mensajes_master(worker);
 
-    log_info(worker->config->logger, "Worker finalizando...");
+    log_info(worker->logger, "Worker finalizando...");
     return EXIT_SUCCESS;
 
 }
 
 int conexion_worker_storage(worker_t* worker){
     
-    int fd_storage = crear_conexion(worker->config->logger, worker->config->ip_storage, worker->config->puerto_storage);
+    int fd_storage = crear_conexion(worker->logger, worker->config->ip_storage, worker->config->puerto_storage);
     
      if (worker->storage_socket < 0) {
-        log_error(worker->config->logger, "No se pudo conectar al Storage %s:%s", worker->config->ip_storage, worker->config->puerto_storage);
+        log_error(worker->logger, "No se pudo conectar al Storage %s:%s", worker->config->ip_storage, worker->config->puerto_storage);
         return -1;
     }
     
     // Realizamos handshake
-    enviar_tipo_cliente(worker->config->logger, fd_storage, WORKER);
+    enviar_tipo_cliente(worker->logger, fd_storage, WORKER);
 
     // Recibimos block_size de Storage
-    t_paquete* paquete = recibir_paquete(worker->config->logger, fd_storage);
+    t_paquete* paquete = recibir_paquete(worker->logger, fd_storage);
 
     if (paquete == NULL || paquete->codigo_operacion != BLOCK_SIZE) {
-        log_error(logger, "No se recibió el block_size del Storage");
+        log_error(worker->logger, "No se recibió el block_size del Storage");
         if (paquete != NULL) eliminar_paquete(paquete);
         close(fd_storage);
         return -1;
     }
 
-    worker->block_size = recv_valor_numerico(worker->config->logger, paquete);
+    worker->block_size = recv_valor_numerico(worker->logger, paquete);
     eliminar_paquete(paquete);
 
     // Logueamos conexión exitosa
-    log_info(worker->config->logger, "Conectado al Storage exitosamente. Block size: %u bytes", worker->block_size);
+    log_info(worker->logger, "Conectado al Storage exitosamente. Block size: %u bytes", worker->block_size);
 
     return fd_storage;
 }
 
 int conexion_worker_master(worker_t* worker){
 
-    int fd_master = crear_conexion(worker->config->logger, worker->config->ip_master, worker->config->puerto_master);
+    int fd_master = crear_conexion(worker->logger, worker->config->ip_master, worker->config->puerto_master);
     
     if (fd_master < 0) {
         log_error(logger, "No se pudo conectar al Master");
@@ -156,12 +161,12 @@ int conexion_worker_master(worker_t* worker){
     }
     
     // Realizamos handshake
-    enviar_tipo_cliente(worker->config->logger, fd_master, WORKER);
+    enviar_tipo_cliente(worker->logger, fd_master, WORKER);
     
     // Enviar Worker ID
-    send_valor_numerico(worker->config->logger, fd_master, WORKER, worker->worker_id);
+    send_valor_numerico(worker->logger, fd_master, WORKER, worker->worker_id);
     
-    log_info(worker->config->logger, "Conectado al Master exitosamente con ID: %d", worker->worker_id);
+    log_info(worker->logger, "Conectado al Master exitosamente con ID: %d", worker->worker_id);
     
     return fd_master;
 }
@@ -175,10 +180,13 @@ int conexion_worker_master(worker_t* worker){
 void destruir_worker_config(worker_config_t* config){
     if (config) {
         free(config->ip_master);
+        free(config->puerto_master);
         free(config->ip_storage);
+        free(config->puerto_storage);
+        free(config->algoritmo_reemplazo);
         free(config->path_queries);
         free(config->log_level);
-        log_destroy(config->logger);
+        // log_destroy(worker->logger);
         config_destroy(config->config);
         free(config);
     }
@@ -186,18 +194,26 @@ void destruir_worker_config(worker_config_t* config){
 
 void destruir_worker(worker_t* worker){
     if (worker) {
-        log_trace(worker->config->logger, "Liberando conexión...");
+        log_trace(worker->logger, "Liberando conexión...");
         if (worker->master_socket >= 0) {
-            cerrar_socket(worker->config->logger, worker->master_socket);
+            cerrar_socket(worker->logger, worker->master_socket);
         }
         if (worker->storage_socket >= 0) {
-            cerrar_socket(worker->config->logger, worker->storage_socket);
+            cerrar_socket(worker->logger, worker->storage_socket);
         }
         if (worker->memoria_interna) {
             destruir_memoria(worker->memoria_interna);
         }
         destruir_worker_config(worker->config);
         free(worker);
+    }
+}
+
+void signal_handler_worker(int signum) {
+    if (global_worker) {
+        global_worker->ejecutando = false;
+        global_worker->ejecutando_query = false;
+        log_info(global_worker->logger, "Señal recibida, finalizando Worker...");
     }
 }
 
@@ -218,6 +234,7 @@ int main(int argc, char* argv[]){
 
     // Si existe un error al crearlo, finaliza.
     if(!worker){
+        printf("Error al inicializar el módulo Worker\n");
         return EXIT_FAILURE;
     }
 

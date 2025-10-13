@@ -4,22 +4,26 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <pthread.h>
-#include "../../common/include/protocol.h"
-#include "../../common/include/utils.h"
+#include <utils/protocolo.h>
+#include <utils/conexiones.h>
+#include <utils/sockets.h>
+#include "memoria_interna.h"
+#include "query_interpreter.h"
 
 // Estructura del Worker
 
 typedef struct {
     worker_config_t* config;
+    t_log* logger;
     uint32_t worker_id;
     int master_socket;
     int storage_socket;
     uint32_t block_size;
     memoria_interna_t* memoria_interna;
     bool ejecutando;
-    bool ejecutando_query;
-    uint32_t query_id_actual;
-    uint32_t pc_actual;
+    // bool ejecutando_query;
+    // uint32_t query_id_actual;
+    // uint32_t pc_actual;
     pthread_mutex_t mutex_ejecucion;
 } worker_t;
 
@@ -35,8 +39,8 @@ typedef struct {
     replacement_algo_t algoritmo_reemplazo;
     char* path_queries;
     char* log_level;
-    t_log* logger;
-    t_config* config;
+    // t_log* logger;
+    // t_config* config;
 } worker_config_t;
 
 // Algoritmos de reemplazo de páginas
@@ -46,6 +50,7 @@ typedef enum {
     ALGO_CLOCK_M
 } replacement_algo_t;
 
+/*
 typedef struct {
     uint32_t numero_marco;
     char* file_name;
@@ -77,15 +82,16 @@ typedef struct {
     pthread_mutex_t memory_mutex;
     uint32_t clock_pointer;
 } memoria_interna_t;
-
+*/
 
 // Funciones principales
 worker_t* crear_worker(const char* config_path, uint32_t worker_id);
 void destruir_worker(worker_t* worker);
 int ejecutar_worker(worker_t* worker);
 
-// Configuración
+// Configuración y Log
 worker_config_t* cargar_worker_config(const char* config_path);
+t_log* crear_worker_logger(char* level_str);
 void destruir_worker_config(worker_config_t* config);
 
 // Conexiones
