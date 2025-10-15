@@ -1,12 +1,16 @@
 #ifndef WORKER_H
 #define WORKER_H
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
 #include <commons/log.h>
 #include <commons/config.h>
-#include <pthread.h>
-#include <utils/protocolo.h>
+#include <commons/string.h>
+#include <unistd.h>
 #include <utils/conexiones.h>
-#include <utils/sockets.h>
+#include <utils/protocolo.h>
 #include "memoria_interna.h"
 #include "query_interpreter.h"
 
@@ -21,10 +25,10 @@ typedef struct {
     uint32_t block_size;
     memoria_interna_t* memoria_interna;
     bool ejecutando;
+    pthread_mutex_t mutex_ejecucion;
     // bool ejecutando_query;
     // uint32_t query_id_actual;
     // uint32_t pc_actual;
-    pthread_mutex_t mutex_ejecucion;
 } worker_t;
 
 // Estructura del archivo de configuracion del Worker
@@ -84,22 +88,22 @@ typedef struct {
 } memoria_interna_t;
 */
 
-// Funciones principales
+// ==================== CREACION Y DESTRUCCION DEL WORKER ====================
 worker_t* crear_worker(const char* config_path, uint32_t worker_id);
 void destruir_worker(worker_t* worker);
-int ejecutar_worker(worker_t* worker);
 
-// Configuración y Log
+// ==================== CONFIGURACION Y LOGGER DEL WORKER ====================
 worker_config_t* cargar_worker_config(const char* config_path);
 t_log* crear_worker_logger(char* level_str);
 void destruir_worker_config(worker_config_t* config);
 
-// Conexiones
+// ==================== CONEXION DEL WORKER CON MODULOS MASTER Y STORAGE ====================
 int conexion_worker_master(worker_t* worker);
 int conexion_worker_storage(worker_t* worker);
-void administrar_mensajes_master(worker_t* worker);
 
-// Ejecución de queries
+
+int ejecutar_worker(worker_t* worker);
+void administrar_mensajes_master(worker_t* worker);
 int ejecutar_query(worker_t* worker, uint32_t query_id, const char* query_path, uint32_t pc);
 void desalojar_query(worker_t* worker, uint32_t query_id);
 

@@ -201,8 +201,7 @@ t_paquete* recibir_paquete(t_log* logger, int socket_cliente) {
         return NULL;
     }
 
-    log_trace(logger, "Paquete recibido correctamente (op_code=%d, size=%d)",
-              paquete->codigo_operacion, paquete->buffer->size);
+    log_trace(logger, "Paquete recibido correctamente (op_code=%d, size=%d)", paquete->codigo_operacion, paquete->buffer->size);
 
     return paquete;
 }
