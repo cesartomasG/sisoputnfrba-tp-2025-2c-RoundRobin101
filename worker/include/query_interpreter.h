@@ -81,12 +81,12 @@ uint32_t query_desalojar(t_contexto_query* contexto);
 // ==================== EJECUCIÓN DE INSTRUCCIONES ====================
 void ejecutar_create(t_contexto_query* ctx, t_instruccion* inst);
 void ejecutar_truncate(t_contexto_query* ctx, t_instruccion* inst);
-// void ejecutar_write(t_contexto_query* ctx, t_instruccion* inst);
-// void ejecutar_read(t_contexto_query* ctx, t_instruccion* inst);
+void ejecutar_write(t_contexto_query* ctx, t_instruccion* inst);
+void ejecutar_read(t_contexto_query* ctx, t_instruccion* inst);
 void ejecutar_tag(t_contexto_query* ctx, t_instruccion* inst);
-// void ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst);
-// void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst);
-// void ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst);
+void ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst);
+void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst);
+void ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst);
 void ejecutar_end(t_contexto_query* ctx, t_instruccion* inst);
 
 // ==================== COMUNICACION CON MODULO MASTER ====================

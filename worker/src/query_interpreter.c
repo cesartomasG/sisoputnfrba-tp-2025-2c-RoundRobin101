@@ -472,14 +472,10 @@ void ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
     
     // Leer de memoria interna
-    void* contenido = memoria_leer(ctx->memoria, file_tag, 
-                                   inst->direccion_base, inst->tamanio,
-                                   ctx->query_id);
+    void* contenido = memoria_leer(ctx->memoria, file_tag, inst->direccion_base, inst->tamanio, ctx->query_id);
     
     // Enviar contenido leído al Master
-    master_enviar_lectura(ctx->fd_master, ctx->query_id, 
-                         inst->file_origen, inst->tag_origen,
-                         contenido, inst->tamanio, ctx->logger);
+    enviar_lectura_master(ctx->fd_master, ctx->query_id, inst->file_origen, inst->tag_origen, contenido, inst->tamanio, ctx->logger);
     
     free(contenido);
     file_tag_destruir(file_tag);
