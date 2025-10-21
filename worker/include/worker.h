@@ -15,7 +15,6 @@
 #include "query_interpreter.h"
 
 // Estructura del Worker
-
 typedef struct {
     worker_config_t* config;
     t_log* logger;
@@ -26,13 +25,11 @@ typedef struct {
     memoria_interna_t* memoria_interna;
     bool ejecutando;
     pthread_mutex_t mutex_ejecucion;
-    // bool ejecutando_query;
-    // uint32_t query_id_actual;
-    // uint32_t pc_actual;
+    t_estado_compartido* estado;
+    pthread_t thread_escuchador;
 } worker_t;
 
 // Estructura del archivo de configuracion del Worker
-
 typedef struct {
     char* ip_master;
     int puerto_master;
@@ -40,71 +37,46 @@ typedef struct {
     int puerto_storage;
     uint32_t tam_memoria;
     uint32_t retardo_memoria;
-    replacement_algo_t algoritmo_reemplazo;
+    t_algoritmo_reemplazo algoritmo_reemplazo;
     char* path_queries;
     char* log_level;
     // t_log* logger;
     // t_config* config;
 } worker_config_t;
 
-// Algoritmos de reemplazo de páginas
-
-typedef enum {
-    ALGO_LRU,
-    ALGO_CLOCK_M
-} replacement_algo_t;
-
-/*
+// Estructura de estado compartido entre threads
 typedef struct {
-    uint32_t numero_marco;
-    char* file_name;
-    char* tag_name;
-    uint32_t numero_pagina;
-    bool presente;
-    bool modificado;
-    uint64_t ultimo_acceso;
-    int bit_uso;
-    int bit_modificado;
-} page_table_entry_t;
-
-typedef struct {
-    char* file_name;
-    char* tag_name;
-    safe_list_t* page_table;
-} file_tag_context_t;
-
-// Estructura de la memoria interna
-
-typedef struct {
-    void* memoria;
-    uint32_t total_size;
-    uint32_t page_size;
-    uint32_t total_frames;
-    uint32_t used_frames;
-    bool* frame_bitmap;
-    safe_list_t* file_tag_contexts;
-    pthread_mutex_t memory_mutex;
-    uint32_t clock_pointer;
-} memoria_interna_t;
-*/
+    bool ejecutando_query;           // ¿Hay una query ejecutándose?
+    bool solicitud_desalojo;         // ¿El Master pidió desalojo?
+    bool hay_pcb_pendiente;          // ¿Llegó un nuevo PCB?
+    uint32_t query_id_pendiente;     // ID de la query pendiente
+    char* path_query_pendiente;      // Path de la query pendiente
+    uint32_t pc_pendiente;           // PC de la query pendiente
+    pthread_mutex_t mutex;
+    pthread_cond_t cond_pcb;         // Señal: llegó un PCB nuevo
+} t_estado_compartido;
 
 // ==================== CREACION Y DESTRUCCION DEL WORKER ====================
 worker_t* crear_worker(const char* config_path, uint32_t worker_id);
 void destruir_worker(worker_t* worker);
 
 // ==================== CONFIGURACION Y LOGGER DEL WORKER ====================
-worker_config_t* cargar_worker_config(const char* config_path);
 t_log* crear_worker_logger(char* level_str);
+worker_config_t* cargar_worker_config(const char* config_path);
 void destruir_worker_config(worker_config_t* config);
 
 // ==================== CONEXION DEL WORKER CON MODULOS MASTER Y STORAGE ====================
 int conexion_worker_master(worker_t* worker);
 int conexion_worker_storage(worker_t* worker);
 
-
+// ==================== ESCUCHAR MASTER Y EJECUTAR QUERIES ====================
 int ejecutar_worker(worker_t* worker);
-void administrar_mensajes_master(worker_t* worker);
-int ejecutar_query(worker_t* worker, uint32_t query_id, const char* query_path, uint32_t pc);
-void desalojar_query(worker_t* worker, uint32_t query_id);
+void worker_ejecutar_queries(t_worker* worker);
+void* worker_escuchar_master(void* arg);
+
+// ==================== AUXILIARES ====================
+int es_numero(const char *str);
+int validar_cantidad_argumentos(int argc, char* argv[]);
+void signal_handler_worker(int signum);
 
 #endif // WORKER_H

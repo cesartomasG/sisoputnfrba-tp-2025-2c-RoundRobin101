@@ -50,8 +50,11 @@ t_instruccion* parsear_instruccion(char* linea) {
     inst->tipo = identificar_tipo_instruccion(tokens[0]);
     
     switch (inst->tipo) {
-        case CREATE: {
-            // CREATE <NOMBRE_FILE>:<TAG>
+        case CREATE: 
+        case COMMIT:
+        case FLUSH:
+        case DELETE: {
+            // CREATE/COMMIT/FLUSH/DELETE <NOMBRE_FILE>:<TAG>
             if (tokens[1] != NULL) {
                 char** file_tag = string_split(tokens[1], ":");
                 if (file_tag[0] != NULL && file_tag[1] != NULL) {
@@ -128,22 +131,6 @@ t_instruccion* parsear_instruccion(char* linea) {
                 string_iterate_lines(file_tag_destino, (void*)free);
                 free(file_tag_origen);
                 free(file_tag_destino);
-            }
-            break;
-        }
-        
-        case COMMIT:
-        case FLUSH:
-        case DELETE: {
-            // COMMIT/FLUSH/DELETE <NOMBRE_FILE>:<TAG>
-            if (tokens[1] != NULL) {
-                char** file_tag = string_split(tokens[1], ":");
-                if (file_tag[0] != NULL && file_tag[1] != NULL) {
-                    inst->file_origen = strdup(file_tag[0]);
-                    inst->tag_origen = strdup(file_tag[1]);
-                }
-                string_iterate_lines(file_tag, (void*)free);
-                free(file_tag);
             }
             break;
         }
@@ -295,7 +282,7 @@ void instruccion_destruir(t_instruccion* inst) {
 
 // ==================== CONTEXTO DE QUERY ====================
 
-t_contexto_query* query_crear_contexto(uint32_t query_id, char* path_query, uint32_t pc, t_log* logger, t_memoria_interna* memoria, int fd_master, int fd_storage) {
+t_contexto_query* query_crear_contexto(uint32_t query_id, char* path_query, uint32_t pc, t_log* logger, t_memoria_interna* memoria, int fd_master, int fd_storage, t_estado_compartido* estado) {
     
     t_contexto_query* contexto = malloc(sizeof(t_contexto_query));
     
@@ -309,6 +296,7 @@ t_contexto_query* query_crear_contexto(uint32_t query_id, char* path_query, uint
     contexto->memoria = memoria;
     contexto->fd_master = fd_master;
     contexto->fd_storage = fd_storage;
+    contexto->estado = estado;
     
     if (!query_cargar_instrucciones(contexto)) {
         log_error(logger, "Query %d: Error al cargar instrucciones del archivo", query_id);
@@ -404,6 +392,18 @@ void query_ejecutar(t_contexto_query* contexto) {
             // Log de instrucción realizada
             log_info(contexto->logger, "## Query %d: - Instrucción realizada: %s", contexto->query_id, tipo_instruccion_to_string(inst->tipo));
             contexto->pc++;
+
+            // Después de cada instrucción, verificamos si hay solicitud de desalojo
+            pthread_mutex_lock(&contexto->estado->mutex);
+            bool desalojo_solicitado = contexto->estado->solicitud_desalojo;
+            pthread_mutex_unlock(&contexto->estado->mutex);
+            
+            if (desalojo_solicitado) {
+                log_info(contexto->logger, "Solicitud de desalojo detectada.");
+                query_desalojar(contexto);
+                break; // Salimos del loop de ejecución
+            }
+
         }
     }
 }
@@ -428,7 +428,7 @@ uint32_t query_desalojar(t_contexto_query* contexto) {
         if (tiene_modificadas) {
             // Creamos una instrucción FLUSH temporal
             t_instruccion flush_inst;
-            flush_inst.tipo = INST_FLUSH;
+            flush_inst.tipo = FLUSH;
             flush_inst.file_origen = tabla->file_tag->nombre_file;
             flush_inst.tag_origen = tabla->file_tag->tag;
             flush_inst.file_destino = NULL;
@@ -487,10 +487,10 @@ void ejecutar_tag(t_contexto_query* ctx, t_instruccion* inst) {
 
 void ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
     
-    // Primero ejecutar FLUSH implícito (según consigna)
+    // Primero ejecutamos FLUSH implícito
     ejecutar_flush(ctx, inst);
     
-    // Luego enviar COMMIT al storage
+    // Luego enviamos COMMIT al Storage
     enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 
@@ -501,16 +501,16 @@ void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     t_tabla_paginas* tabla = memoria_obtener_tabla(ctx->memoria, file_tag);
     
     if (tabla != NULL) {
-        // Recorrer todas las páginas modificadas y escribirlas en storage
+        // Recorremos todas las páginas modificadas y las escribimos en Storage
         for (int i = 0; i < list_size(tabla->paginas); i++) {
             t_pagina* pagina = list_get(tabla->paginas, i);
             
             if (pagina->presente && pagina->modificada) {
-                // Obtener contenido de la página desde memoria
+                // Obtenemos el contenido de la página desde memoria
                 uint32_t numero_marco = pagina->numero_marco;
                 void* contenido = ctx->memoria->marcos[numero_marco]->contenido;
                 
-                // Crear instrucción WRITE temporal para enviar el bloque
+                // Creamos instrucción WRITE temporal para enviar el bloque
                 t_instruccion write_inst;
                 write_inst.tipo = INST_WRITE;
                 write_inst.file_origen = inst->file_origen;
@@ -521,10 +521,10 @@ void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
                 write_inst.file_destino = NULL;
                 write_inst.tag_destino = NULL;
                 
-                // Enviar bloque al storage usando WRITE
+                // Enviamos bloque al storage usando WRITE
                 enviar_instruccion_storage(ctx->logger, &write_inst, ctx->query_id, ctx->fd_storage);
                 
-                // Marcar página como no modificada
+                // Marcamos página como no modificada
                 pagina->modificada = false;
                 pagina->modificacion = 0;
             }
@@ -559,7 +559,7 @@ void ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
 
 // ==================== COMUNICACIÓN CON MÓDULO MASTER ====================
 
-void master_enviar_lectura(int fd_master, uint32_t query_id, char* file, char* tag, void* contenido, uint32_t tamanio, t_log* logger) {
+void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* tag, void* contenido, uint32_t tamanio, t_log* logger) {
     
     int offset = 0;
     t_buffer* buffer = buffer_create(sizeof(uint32_t) * 2 + strlen(file) + strlen(tag) + 2 + tamanio);
@@ -569,7 +569,7 @@ void master_enviar_lectura(int fd_master, uint32_t query_id, char* file, char* t
     buffer_add_string(buffer, &offset, tag);
     buffer_add_uint32(buffer, &offset, tamanio);
     
-    // Agregar contenido leído
+    // Agregamos el contenido leído
     buffer->stream = realloc(buffer->stream, offset + tamanio);
     memcpy(buffer->stream + offset, contenido, tamanio);
     offset += tamanio;

@@ -51,8 +51,11 @@ typedef struct {
     t_memoria_interna* memoria;
     int fd_master;
     int fd_storage;
+    t_estado_compartido* estado;
 } t_contexto_query;
 
+// Declaracion adelantada
+typedef struct t_estado_compartido t_estado_compartido;
 
 // ==================== PARSEO DE INSTRUCCIONES ====================
 t_tipo_instruccion identificar_tipo_instruccion(const char* str_instruccion);
@@ -70,11 +73,11 @@ void enviar_instruccion_storage(t_log* logger, t_instruccion inst, uint32_t quer
 void instruccion_destruir(t_instruccion* inst);
 
 // ==================== CONTEXTO DE QUERY ====================
-t_contexto_query* query_crear_contexto(uint32_t query_id, char* path_query, uint32_t pc, t_log* logger, t_memoria_interna* memoria, int fd_master, int fd_storage);
+t_contexto_query* query_crear_contexto(uint32_t query_id, char* path_query, uint32_t pc, t_log* logger, t_memoria_interna* memoria, int fd_master, int fd_storage, t_estado_compartido* estado);
 bool query_cargar_instrucciones(t_contexto_query* contexto);
 void query_destruir_contexto(t_contexto_query* contexto);
 
-// ==================== EJECUCIÓN DE QUERY ====================
+// ==================== EJECUCIÓN Y DESALOJO DE QUERY ====================
 void query_ejecutar(t_contexto_query* contexto);
 uint32_t query_desalojar(t_contexto_query* contexto);
 
