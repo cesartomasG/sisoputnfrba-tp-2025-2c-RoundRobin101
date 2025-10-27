@@ -13,23 +13,12 @@
 #include <utils/conexiones.h>
 #include <utils/protocolo.h>
 
-// Tipo de instrucciones del Worker
-typedef enum {
-    CREATE,
-    TRUNCATE,
-    WRITE,
-    READ,
-    TAG,
-    COMMIT,
-    FLUSH,
-    DELETE,
-    END,
-    INVALID
-} t_tipo_instruccion;
+// Declaracion adelantada
+typedef struct t_estado_compartido t_estado_compartido;
 
 // Estructura de instruccion parseada
 typedef struct {
-    t_tipo_instruccion tipo;
+    op_code_t tipo;
     char* file_origen;
     char* tag_origen;
     char* file_destino;
@@ -54,12 +43,7 @@ typedef struct {
     t_estado_compartido* estado;
 } t_contexto_query;
 
-// Declaracion adelantada
-typedef struct t_estado_compartido t_estado_compartido;
-
 // ==================== PARSEO DE INSTRUCCIONES ====================
-t_tipo_instruccion identificar_tipo_instruccion(const char* str_instruccion);
-const char* tipo_instruccion_to_string(t_tipo_instruccion tipo);
 t_instruccion* parsear_instruccion(char* linea);
 
 // ==================== SERIALIZACION DE INSTRUCCIONES ====================
@@ -67,7 +51,7 @@ t_buffer* serializar_instruccion(t_instruccion* inst, uint32_t query_id);
 uint32_t calcular_tamanio_instruccion(t_instruccion* inst);
 
 // ==================== ENVIO DE INSTRUCCIONES ====================
-void enviar_instruccion_storage(t_log* logger, t_instruccion inst, uint32_t query_id, int conexion_storage);
+void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage);
 
 // ==================== DESTRUCCION DE INSTRUCCIONES ====================
 void instruccion_destruir(t_instruccion* inst);

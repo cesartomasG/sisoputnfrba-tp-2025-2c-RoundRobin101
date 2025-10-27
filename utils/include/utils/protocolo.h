@@ -29,6 +29,7 @@ typedef enum {
     DELETE = 16,
     END = 17,
     OPERATION_OK = 18,
+    DESALOJAR_QUERY = 19,
 } op_code_t;
 
 typedef struct {
@@ -40,6 +41,10 @@ typedef struct {
     op_code_t codigo_operacion;
     t_buffer* buffer;
 } t_paquete;
+
+// Identificar operación
+op_code_t identificar_operacion(const char* str_instruccion);
+const char* operacion_to_string(op_code_t tipo);
 
 // Funciones para manipulación del buffer (serializar y deserializar)
 void buffer_add_uint32(t_buffer *buffer, int *offset, uint32_t data);

@@ -1,9 +1,10 @@
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <signal.h>
 #include "worker.h"
 
-static worker_t* global_worker = NULL;
+static t_worker* global_worker = NULL;
 
 // ==================== FUNCIONES AUXILIARES ====================
 
@@ -19,8 +20,8 @@ int es_numero(const char *str) {
 int validar_cantidad_argumentos(int argc, char* argv[]) {
 
     if(argc != 3){
-        fprintf("Error al inicializar el módulo Worker. Cantidad incorrecta de argumentos.\n");
-        fprintf("Uso correcto: %s <archivo_config> <worker_id>\n", argv[0]);
+        printf("Error al inicializar el módulo Worker. Cantidad incorrecta de argumentos.\n");
+        printf("Uso correcto: %s <archivo_config> <worker_id>\n", argv[0]);
         return EXIT_FAILURE;
     }
 
@@ -34,18 +35,17 @@ int validar_cantidad_argumentos(int argc, char* argv[]) {
 
     // Verificar que el worker_id sea un número entero válido
     if (!es_numero(argv[2])) {
-        fprintf("Error: el worker_id debe ser un número entero (recibido: '%s').\n", argv[2]);
+        printf("Error: el worker_id debe ser un número entero (recibido: '%s').\n", argv[2]);
         return EXIT_FAILURE;
     }
 
-    return 1
-
+    return 1;
 }
 
 void signal_handler_worker(int signum) {
     if (global_worker) {
         global_worker->ejecutando = false;
-        global_worker->ejecutando_query = false;
+        global_worker->estado->ejecutando_query = false;
         log_info(global_worker->logger, "Señal recibida, finalizando Worker...");
     }
 }
@@ -59,11 +59,11 @@ int main(int argc, char* argv[]){
         return EXIT_FAILURE;
     }
 
-    const char* config_path = argv[1];
+    char* config_path = argv[1];
     uint32_t worker_id = atoi(argv[2]);
 
     // Creamos e inicializamos el módulo Worker en base a los parámetros recibidos
-    worker_t* worker = crear_worker(config_path, worker_id);
+    t_worker* worker = crear_worker(config_path, worker_id);
 
     // Si existe un error al crearlo, finaliza.
     if(!worker){
@@ -83,19 +83,19 @@ int main(int argc, char* argv[]){
 
 // ==================== CREACION Y DESTRUCCION DEL WORKER ====================
 
-worker_t* crear_worker(const char* config_path, uint32_t worker_id){
+t_worker* crear_worker(char* config_path, uint32_t worker_id){
 
-    worker_t* worker = malloc(sizeof(worker_t));
+    t_worker* worker = malloc(sizeof(t_worker));
 
     // Asignamos el id del Worker
     worker->worker_id = worker_id;
 
-    // Creamos el logger
-    worker->logger = crear_worker_logger(worker->config->log_level);
-    
     // Cargamos la configuración
     worker->config = cargar_worker_config(config_path);
 
+    // Creamos el logger
+    worker->logger = crear_worker_logger(worker->config->log_level);
+    
     if(!worker->config){
         log_error(worker->logger, "Error al cargar el archivo de configuración");
         log_destroy(worker->logger);
@@ -122,16 +122,15 @@ worker_t* crear_worker(const char* config_path, uint32_t worker_id){
     pthread_mutex_init(&worker->estado->mutex, NULL);
     pthread_cond_init(&worker->estado->cond_pcb, NULL);
     
-    log_info(worker->config->logger, "Worker inicializado correctamente. ID: %d", worker->worker_id);
+    log_info(worker->logger, "Worker inicializado correctamente. ID: %d", worker->worker_id);
 
     return worker;
 }
 
-void destruir_worker(worker_t* worker) {
-    
+void destruir_worker(t_worker* worker) {
     if (worker == NULL) return;
     
-    log_info(worker->logger, "Finalizando Worker %s", worker->worker_id);
+    log_info(worker->logger, "Finalizando Worker %d", worker->worker_id);
 
     worker->ejecutando = false;
 
@@ -165,8 +164,7 @@ void destruir_worker(worker_t* worker) {
     
     pthread_mutex_destroy(&worker->mutex_ejecucion);
     
-    free(worker->worker_id);
-    liberar_configuracion(worker->config);
+    destruir_worker_config(worker->config);
     log_destroy(worker->logger);
     free(worker);
 }
@@ -190,10 +188,10 @@ t_log* crear_worker_logger(char* level_str){
         log_warning(logger, "Nivel de log en la configuracion no es valido ('%s'). Usando 'INFO' por defecto.", level_str);
     }
 
-    return logger
+    return logger;
 }
 
-worker_config_t* cargar_worker_config(const char* config_path){
+t_worker_config* cargar_worker_config(char* config_path){
 
     t_config* config = config_create(config_path);
 
@@ -202,49 +200,45 @@ worker_config_t* cargar_worker_config(const char* config_path){
         return NULL;
     }
 
-    worker_config_t* worker_config = malloc(sizeof(worker_config_t));
+    t_worker_config* worker_config = malloc(sizeof(t_worker_config));
 
-    worker_config->config = config;
-    worker_config->ip_master = strdup(config_get_string_value(config, "IP_MASTER"));
-    worker_config->puerto_master = config_get_int_value(config, "PUERTO_MASTER");
-    worker_config->ip_storage = strdup(config_get_string_value(config, "IP_STORAGE"));
-    worker_config->puerto_storage = config_get_int_value(config, "PUERTO_STORAGE");
-    worker_config->tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
-    worker_config->retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
-    worker_config->path_queries = strdup(config_get_string_value(config, "PATH_QUERIES"));
-    worker_config->log_level = strdup(config_get_string_value(config, "LOG_LEVEL"));
-    
+    worker_config->ip_master        = strdup(config_get_string_value(config, "IP_MASTER"));
+    worker_config->puerto_master    = strdup(config_get_string_value(config, "PUERTO_MASTER"));
+    worker_config->ip_storage       = strdup(config_get_string_value(config, "IP_STORAGE"));
+    worker_config->puerto_storage   = strdup(config_get_string_value(config, "PUERTO_STORAGE"));
+    worker_config->tam_memoria      = config_get_int_value(config, "TAM_MEMORIA");
+    worker_config->retardo_memoria  = config_get_int_value(config, "RETARDO_MEMORIA");
+    worker_config->path_queries     = strdup(config_get_string_value(config, "PATH_QUERIES"));
+    worker_config->log_level        = strdup(config_get_string_value(config, "LOG_LEVEL"));
+
     char* algoritmo_str = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
     if(strcmp(algoritmo_str, "LRU") == 0){
-        worker_config->algoritmo_reemplazo = ALGO_LRU;
+        worker_config->algoritmo_reemplazo = LRU;
     } else {
-        worker_config->algoritmo_reemplazo = ALGO_CLOCK_M;
+        worker_config->algoritmo_reemplazo = CLOCK_M;
     }
 
-    log_info(worker_config->logger, "Configuración cargada exitosamente");
+    config_destroy(config);
 
     return worker_config;
 }
 
-void destruir_worker_config(worker_config_t* config){
+void destruir_worker_config(t_worker_config* config){
     if (config) {
         free(config->ip_master);
         free(config->puerto_master);
         free(config->ip_storage);
         free(config->puerto_storage);
-        free(config->algoritmo_reemplazo);
+        //free(config->algoritmo_reemplazo);
         free(config->path_queries);
         free(config->log_level);
-        // log_destroy(worker->logger);
-        config_destroy(config->config);
         free(config);
     }
 }
 
 // ==================== CONEXION DEL WORKER CON MODULOS MASTER Y STORAGE ====================
 
-int conexion_worker_storage(worker_t* worker){
-    
+int conexion_worker_storage(t_worker* worker){
     log_info(worker->logger, "Conectando con Storage en %s:%s", worker->config->ip_storage, worker->config->puerto_storage);
 
     int fd_storage = crear_conexion(worker->logger, worker->config->ip_storage, worker->config->puerto_storage);
@@ -274,13 +268,13 @@ int conexion_worker_storage(worker_t* worker){
     log_info(worker->logger, "Conectado al Storage exitosamente. Block size: %u bytes", worker->block_size);
 
     // Creamos memoria interna con el tamaño de página igual al block_size
-    worker->memoria = memoria_crear(worker->config->tam_memoria, 
-                                    worker->block_size,
-                                    worker->config->retardo_memoria,
-                                    worker->config->algoritmo_reemplazo,
-                                    worker->logger);
+    worker->memoria_interna = memoria_crear(worker->config->tam_memoria, 
+                                            worker->block_size,
+                                            worker->config->retardo_memoria,
+                                            worker->config->algoritmo_reemplazo,
+                                            worker->logger);
     
-    if (worker->memoria == NULL) {
+    if (worker->memoria_interna == NULL) {
         log_error(worker->logger, "Error al crear memoria interna");
         return -1;
     }
@@ -288,14 +282,14 @@ int conexion_worker_storage(worker_t* worker){
     return fd_storage;
 }
 
-int conexion_worker_master(worker_t* worker){
+int conexion_worker_master(t_worker* worker){
 
     log_info(worker->logger, "Conectando con Master en %s:%s", worker->config->ip_master, worker->config->puerto_master);
     
     int fd_master = crear_conexion(worker->logger, worker->config->ip_master, worker->config->puerto_master);
     
     if (fd_master < 0) {
-        log_error(logger, "No se pudo conectar al Master");
+        log_error(worker->logger, "No se pudo conectar al Master");
         return -1;
     }
     
@@ -312,7 +306,7 @@ int conexion_worker_master(worker_t* worker){
 
 // ==================== EJECUCION DEL WORKER ====================
 
-int ejecutar_worker(worker_t* worker){
+int ejecutar_worker(t_worker* worker){
 
     global_worker = worker;
     signal(SIGINT, signal_handler_worker);
@@ -332,14 +326,14 @@ int ejecutar_worker(worker_t* worker){
         return EXIT_FAILURE;
     }
 
-    log_info(worker->logger, "Worker %s listo para recibir queries", worker->worker_id);
+    log_info(worker->logger, "Worker %d listo para recibir queries", worker->worker_id);
     worker->ejecutando = true;
 
     // Creamos el hilo que escucha los mensajes del Master
     if (pthread_create(&worker->thread_escuchador, NULL, worker_escuchar_master, worker) != 0) {
         log_error(worker->logger, "Error al crear thread escuchador");
         worker->ejecutando = false;
-        return;
+        return EXIT_FAILURE;
     }
     
     // Hilo principal que ejecuta queries
@@ -348,6 +342,7 @@ int ejecutar_worker(worker_t* worker){
     // Esperar a que termine el hilo escuchador
     pthread_join(worker->thread_escuchador, NULL);
 
+    return EXIT_SUCCESS;
 }
 
 // ==================== HILO PRINCIPAL - EJECUCION DE QUERIES ====================
@@ -382,7 +377,7 @@ void worker_ejecutar_queries(t_worker* worker) {
         log_info(worker->logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
         
         // Crear contexto y ejecutar
-        t_contexto_query* contexto = query_crear_contexto(query_id, path_query, pc, worker->logger, worker->memoria, worker->fd_master, worker->fd_storage, worker->estado);
+        t_contexto_query* contexto = query_crear_contexto(query_id, path_query, pc, worker->logger, worker->memoria_interna, worker->master_socket, worker->storage_socket, worker->estado);
 
         if (contexto != NULL) {
             // Ejecutar query (bloqueante, pero verifica desalojo después de cada instrucción)
@@ -391,10 +386,10 @@ void worker_ejecutar_queries(t_worker* worker) {
             // Verificar resultado
             if (contexto->desalojada) {
                 // Query fue desalojada, enviar PC al Master
-                send_valor_numerico(worker->logger, worker->fd_master, PCB, contexto->pc);
+                send_valor_numerico(worker->logger, worker->master_socket, PCB, contexto->pc);
             } else {
                 // Query finalizó normalmente
-                send_valor_numerico(worker->logger, worker->fd_master, END, query_id);
+                send_valor_numerico(worker->logger, worker->master_socket, END, query_id);
             }
             
             query_destruir_contexto(contexto);
@@ -411,14 +406,14 @@ void worker_ejecutar_queries(t_worker* worker) {
 // ==================== HILO ESCUCHADOR - RECIBE MENSAJES DEL MASTER ====================
 
 void* worker_escuchar_master(void* arg) {
-    
-    worker_t* worker = (worket_t*)arg;
-    
+
+    t_worker* worker = (t_worker*)arg;
+
     log_trace(worker->logger, "Thread escuchador iniciado");
     
     while (worker->ejecutando) {
         
-        t_paquete* paquete = recibir_paquete(worker->logger, worker->fd_master);
+        t_paquete* paquete = recibir_paquete(worker->logger, worker->master_socket);
         
         if (paquete == NULL) {
             log_warning(worker->logger, "Desconexión del Master detectada");

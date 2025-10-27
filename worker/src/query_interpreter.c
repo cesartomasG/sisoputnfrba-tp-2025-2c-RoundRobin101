@@ -3,34 +3,6 @@
 
 // ==================== PARSEO DE INSTRUCCIONES ====================
 
-t_tipo_instruccion identificar_tipo_instruccion(const char* str) {
-    if (strcmp(str, "CREATE") == 0) return CREATE;
-    if (strcmp(str, "TRUNCATE") == 0) return TRUNCATE;
-    if (strcmp(str, "WRITE") == 0) return WRITE;
-    if (strcmp(str, "READ") == 0) return READ;
-    if (strcmp(str, "TAG") == 0) return TAG;
-    if (strcmp(str, "COMMIT") == 0) return COMMIT;
-    if (strcmp(str, "FLUSH") == 0) return FLUSH;
-    if (strcmp(str, "DELETE") == 0) return DELETE;
-    if (strcmp(str, "END\n") == 0) return END;
-    return INVALID;
-}
-
-const char* tipo_instruccion_to_string(t_tipo_instruccion tipo) {
-    switch(tipo) {
-        case CREATE:    return "CREATE";
-        case TRUNCATE:  return "TRUNCATE";
-        case WRITE:     return "WRITE";
-        case READ:      return "READ";
-        case TAG:       return "TAG";
-        case COMMIT:    return "COMMIT";
-        case FLUSH:     return "FLUSH";
-        case DELETE:    return "DELETE";
-        case END:       return "END";
-        default:        return "INVALID";
-    }
-}
-
 t_instruccion* parsear_instruccion(char* linea) {
     if (linea == NULL || strlen(linea) == 0) return NULL;
     
@@ -47,7 +19,7 @@ t_instruccion* parsear_instruccion(char* linea) {
         return NULL;
     }
     
-    inst->tipo = identificar_tipo_instruccion(tokens[0]);
+    inst->tipo = identificar_operacion(tokens[0]);
     
     switch (inst->tipo) {
         case CREATE: 
@@ -241,10 +213,10 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
 
 // ==================== ENVIO DE INSTRUCCIONES ====================
 
-void enviar_instruccion_storage(t_log* logger, t_instruccion inst, uint32_t query_id, int conexion_storage) {
+void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
     
     // Serializamos la instrucción
-    t_buffer* buffer = serializar_instruccion(inst);
+    t_buffer* buffer = serializar_instruccion(inst, query_id);
     
     // Creamos el paquete con el tipo de operación correspondiente y lo enviamos a Storage
     t_paquete* paquete = crear_paquete(inst->tipo, buffer);
@@ -259,7 +231,7 @@ void enviar_instruccion_storage(t_log* logger, t_instruccion inst, uint32_t quer
     }
 
     if (resp->codigo_operacion == OPERATION_OK)
-        log_info(logger, "## Query %d: Instrucción realizada correctamente (%s)", query_id, tipo_instruccion_to_string(inst->tipo));
+        log_info(logger, "## Query %d: Instrucción realizada correctamente (%s)", query_id, operacion_to_string(inst->tipo));
     else
         log_warning(logger, "## Query %d: Respuesta inesperada (op_code_t = %d)", query_id, resp->codigo_operacion);
 
@@ -351,7 +323,7 @@ void query_ejecutar(t_contexto_query* contexto) {
         t_instruccion* inst = list_get(contexto->instrucciones, contexto->pc);
         
         // Log de FETCH
-        log_info(contexto->logger, "## Query %d: FETCH - Program Counter: %d - %s", contexto->query_id, contexto->pc, tipo_instruccion_to_string(inst->tipo));
+        log_info(contexto->logger, "## Query %d: FETCH - Program Counter: %d - %s", contexto->query_id, contexto->pc, operacion_to_string(inst->tipo));
         
         // Ejecutar instrucción según su tipo
         switch (inst->tipo) {
@@ -390,7 +362,7 @@ void query_ejecutar(t_contexto_query* contexto) {
         
         if (!contexto->finalizada && !contexto->desalojada) {
             // Log de instrucción realizada
-            log_info(contexto->logger, "## Query %d: - Instrucción realizada: %s", contexto->query_id, tipo_instruccion_to_string(inst->tipo));
+            log_info(contexto->logger, "## Query %d: - Instrucción realizada: %s", contexto->query_id, operacion_to_string(inst->tipo));
             contexto->pc++;
 
             // Después de cada instrucción, verificamos si hay solicitud de desalojo
@@ -512,7 +484,7 @@ void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
                 
                 // Creamos instrucción WRITE temporal para enviar el bloque
                 t_instruccion write_inst;
-                write_inst.tipo = INST_WRITE;
+                write_inst.tipo = WRITE;
                 write_inst.file_origen = inst->file_origen;
                 write_inst.tag_origen = inst->tag_origen;
                 write_inst.direccion_base = pagina->numero_pagina; // El número de bloque lógico

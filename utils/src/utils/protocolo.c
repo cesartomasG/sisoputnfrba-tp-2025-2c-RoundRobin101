@@ -98,5 +98,32 @@ void* serializar_paquete(t_log* logger, t_paquete* paquete, int* bytes) {
     return stream;
 }
 
+// Identificar operación
+op_code_t identificar_operacion(const char* str) {
+    if (strcmp(str, "CREATE") == 0) return CREATE;
+    if (strcmp(str, "TRUNCATE") == 0) return TRUNCATE;
+    if (strcmp(str, "WRITE") == 0) return WRITE;
+    if (strcmp(str, "READ") == 0) return READ;
+    if (strcmp(str, "TAG") == 0) return TAG;
+    if (strcmp(str, "COMMIT") == 0) return COMMIT;
+    if (strcmp(str, "FLUSH") == 0) return FLUSH;
+    if (strcmp(str, "DELETE") == 0) return DELETE;
+    if (strcmp(str, "END\n") == 0) return END;
+    return INVALID;
+}
 
+const char* operacion_to_string(op_code_t tipo) {
+    switch(tipo) {
+        case CREATE:    return "CREATE";
+        case TRUNCATE:  return "TRUNCATE";
+        case WRITE:     return "WRITE";
+        case READ:      return "READ";
+        case TAG:       return "TAG";
+        case COMMIT:    return "COMMIT";
+        case FLUSH:     return "FLUSH";
+        case DELETE:    return "DELETE";
+        case END:       return "END";
+        default:        return "INVALID";
+    }
+}
 
