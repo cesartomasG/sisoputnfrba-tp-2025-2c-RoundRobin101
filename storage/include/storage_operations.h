@@ -1,23 +1,14 @@
-#include <utils/conexiones.h>
 #ifndef STORAGE_OPERATIONS_H
 #define STORAGE_OPERATIONS_H
 
-// Firma de los handlers
+#include <utils/conexiones.h>
 
 typedef int (*t_handler_func)(t_log* logger, int socket_cliente, t_paquete* paquete);
 
-t_handler_func storage_handlers[10] = {
-    [CREATE]        = storage_handle_create,
-    [TRUNCATE]      = storage_handle_truncate,
-    [WRITE]         = storage_handle_write,
-    [READ]          = storage_handle_read,
-    [TAG]           = storage_handle_tag,
-    [COMMIT]        = storage_handle_commit,
-    [FLUSH]         = storage_handle_flush,
-    [DELETE]        = storage_handle_delete,
-    [END]           = storage_handle_end,
-};
+// Declaración externa del array
+extern t_handler_func storage_handlers[];
 
+// Declaraciones de funciones
 int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete);
 int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquete);
 int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete);

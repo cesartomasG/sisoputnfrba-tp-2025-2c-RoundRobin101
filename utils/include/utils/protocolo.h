@@ -16,7 +16,7 @@ typedef enum {
     PATH = 4,
     PRIORIDAD = 5,
     PCB = 6,
-    QUERY_RESULT = 7
+    QUERY_RESULT = 7,
     // Códigos para operaciones entre Worker <-> Storage
     CREATE = 8,
     TRUNCATE = 9,

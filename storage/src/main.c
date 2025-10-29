@@ -1,6 +1,8 @@
 #include "innit.h"
 #include "storage_functions.h"
+#include "storage_operations.h"
 #include <pthread.h>
+#include <utils/conexiones.h>
 
 t_log* logger;
 int block_size;
