@@ -68,13 +68,6 @@ typedef struct {
     t_log* logger;
 } t_memoria_interna;
 
-// Algoritmos de reemplazo de páginas
-typedef enum {
-    ALGO_LRU,
-    ALGO_CLOCK_M
-} t_algoritmo_reemplazo;
-
-#endif /* MEMORIA_INTERNA_H_ */
 
 t_file_tag* file_tag_crear(char* file_origen, char* tag_origen);
 char* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, int32_t tamanio, uint32_t query_id);
@@ -85,4 +78,4 @@ void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* fil
 void memoria_destruir(t_memoria_interna* memoria);
 t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t block_size, uint32_t retardo_memoria, t_algoritmo_reemplazo algoritmo_reemplazo, t_log* logger);
 
-#endif // MEMORIA_INTERNA_H_
+#endif /* MEMORIA_INTERNA_H_ */
