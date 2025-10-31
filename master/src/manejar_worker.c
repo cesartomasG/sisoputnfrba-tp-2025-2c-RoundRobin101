@@ -26,16 +26,29 @@ void manejar_worker(t_log* logger, int fd_cliente) {
 
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
         char* result = recv_query_result(logger, paquete);
-        pcb_a_ejecutar->result=result;
+        // Guardamos el resultado dentro del PCB y notificamos al Query_Control
+        pthread_mutex_lock(pcb_a_ejecutar->mutex);
+        pcb_a_ejecutar->result = result;
+        // Señalamos la condición para despertar al hilo que espera por este PCB
+        pthread_cond_signal(pcb_a_ejecutar->cond);
+        pthread_mutex_unlock(pcb_a_ejecutar->mutex);
 
-        //faltaría eliminar el pcb de EXEC
+        // Eliminamos el PCB de la cola EXEC (si está) antes de pasar a EXIT
+        pthread_mutex_lock(&MUTEX_COLA_EXEC);
+        // buscar el pcb en la lista y removerlo
+        int index = -1;
+        for (int i = 0; i < list_size(COLA_EXEC); i++) {
+            if (list_get(COLA_EXEC, i) == pcb_a_ejecutar) { index = i; break; }
+        }
+        if (index != -1) {
+            list_remove(COLA_EXEC, index);
+        }
+        pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+
         // **Pasamos el proceso a EXIT**
         pthread_mutex_lock(&MUTEX_COLA_EXIT);    
         list_add(COLA_EXIT, pcb_a_ejecutar);
         pthread_mutex_unlock(&MUTEX_COLA_EXIT);
-
-        // despertamos al query control
-        pthread_mutex_unlock(pcb_a_ejecutar->mutex);
 
     }
 

@@ -15,6 +15,7 @@ typedef struct {
     int program_counter;
     char* path_archivo_query;
     pthread_mutex_t* mutex;
+    pthread_cond_t* cond;
     char* result;
     // int socket_query_control;
 } t_pcb_query;
