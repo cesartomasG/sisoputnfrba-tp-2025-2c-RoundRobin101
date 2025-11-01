@@ -68,14 +68,32 @@ typedef struct {
     t_log* logger;
 } t_memoria_interna;
 
-
-t_file_tag* file_tag_crear(char* file_origen, char* tag_origen);
-char* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, int32_t tamanio, uint32_t query_id);
-int memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id);
-int file_tag_destruir(t_file_tag* file_tag);
-t_tabla_paginas* memoria_obtener_tabla(t_memoria_interna* memoria, t_file_tag* file_tag);
-void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t query_id);
+// ==================== FUNCIONES PRINCIPALES DE MEMORIA ====================
+t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t tam_pagina, uint32_t retardo_memoria, t_algoritmo_reemplazo algoritmo_reemplazo, t_log* logger);
 void memoria_destruir(t_memoria_interna* memoria);
-t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t block_size, uint32_t retardo_memoria, t_algoritmo_reemplazo algoritmo_reemplazo, t_log* logger);
+void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio,uint32_t query_id);
+void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id);
+
+// ==================== FUNCIONES DE GESTION DE TABLAS Y PAGINAS ====================
+t_tabla_paginas* memoria_obtener_tabla(t_memoria_interna* memoria, t_file_tag* file_tag);
+t_tabla_paginas* memoria_crear_tabla(t_memoria_interna* memoria, t_file_tag* file_tag);
+t_pagina* memoria_obtener_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina);
+void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t numero_pagina, void* contenido, uint32_t query_id);
+uint32_t memoria_traducir_direccion(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_logica, uint32_t query_id);
+
+// ==================== FUNCIONES DE FILE:TAG ====================
+t_file_tag* file_tag_crear(char* file_origen, char* tag_origen);
+void file_tag_destruir(t_file_tag* file_tag);
+bool file_tag_comparar(t_file_tag* ft1, t_file_tag* ft2);
+char* file_tag_to_string(t_file_tag* file_tag);
+
+// ==================== FUNCIONES DE ALGORITMOS DE REEMPLAZO ====================
+uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id);
+uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id);
+
+// ==================== FUNCIONES AUXILIARES ====================
+void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t query_id);
+t_marco* memoria_obtener_marco_libre(t_memoria_interna* memoria);
+void memoria_aplicar_retardo(t_memoria_interna* memoria);
 
 #endif /* MEMORIA_INTERNA_H_ */

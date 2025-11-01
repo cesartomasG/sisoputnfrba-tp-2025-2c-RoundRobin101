@@ -182,6 +182,7 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
 
     uint32_t tamanio = 0;
 
+    // Tamaño base: query_id + tipo de instruccion
     tamanio += sizeof(uint32_t); // query_id
     tamanio += sizeof(uint32_t); // tipo instruccion
     
@@ -192,23 +193,31 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
         case DELETE:
             // <NOMBRE_FILE>:<TAG>
             tamanio += sizeof(uint32_t) * 2 + strlen(inst->file_origen) + strlen(inst->tag_origen) + 2;
+            break;
         case TRUNCATE:
             // <NOMBRE_FILE>:<TAG> <TAMAÑO>
             tamanio += sizeof(uint32_t) * 3 + strlen(inst->file_origen) + strlen(inst->tag_origen) + 2;
+            break;
         case WRITE:
             // <NOMBRE_FILE>:<TAG> <DIRECCION_BASE> <CONTENIDO>
             tamanio += sizeof(u_int32_t) * 4 + strlen(inst->file_origen) + strlen(inst->tag_origen) + strlen(inst->contenido) + 3;
+            break;
         case READ:
             // <NOMBRE_FILE>:<TAG> <DIRECCION_BASE> <TAMAÑO>
             tamanio += sizeof(uint32_t) * 4 + strlen(inst->file_origen) + strlen(inst->tag_origen) + 2;
+            break;
         case TAG:
             // <FILE_ORIGEN>:<TAG_ORIGEN> <FILE_DESTINO>:<TAG_DESTINO>
             tamanio += sizeof(uint32_t) * 4 + strlen(inst->file_origen) + strlen(inst->tag_origen) + strlen(inst->file_destino) + strlen(inst->tag_destino) + 4;
+            break;
         case END:
             // SIN PARAMETROS
+            break;
         default:
-            return sizeof(uint32_t); // caso por defecto
+            // solo query_id y tipo instruccion
     }
+
+    return tamanio;
 }
 
 // ==================== ENVIO DE INSTRUCCIONES ====================
@@ -533,8 +542,16 @@ void ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
 
 void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* tag, void* contenido, uint32_t tamanio, t_log* logger) {
     
+    // Calcular tamaño correcto del buffer
+    uint32_t buffer_size = sizeof(uint32_t) +                   // query_id
+                          sizeof(uint32_t) + strlen(file) + 1 +  // file (length + string)
+                          sizeof(uint32_t) + strlen(tag) + 1 +   // tag (length + string)
+                          sizeof(uint32_t) +                     // tamaño del contenido
+                          tamanio;                               // contenido en bytes
+    
+    
     int offset = 0;
-    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 2 + strlen(file) + strlen(tag) + 2 + tamanio);
+    t_buffer* buffer = buffer_create(buffer_size);
     
     buffer_add_uint32(buffer, &offset, query_id);
     buffer_add_string(buffer, &offset, file);
