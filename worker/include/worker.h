@@ -74,7 +74,7 @@ void* worker_escuchar_master(void* arg);
 
 // ==================== AUXILIARES ====================
 int es_numero(const char *str);
-int validar_cantidad_argumentos(int argc, char* argv[]);
+bool validar_cantidad_argumentos(int argc, char* argv[]);
 void signal_handler_worker(int signum);
 
 #endif // WORKER_H

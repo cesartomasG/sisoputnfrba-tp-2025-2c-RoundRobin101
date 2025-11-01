@@ -61,7 +61,6 @@ void memoria_destruir(t_memoria_interna* memoria) {
     free(memoria->marcos);
     
     free(memoria->espacio_usuario);
-    free(memoria->algoritmo_reemplazo);
     
     pthread_mutex_unlock(&memoria->mutex_memoria);
     pthread_mutex_destroy(&memoria->mutex_memoria);
@@ -222,7 +221,7 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     
     if (marco == NULL) {
         // No hay marcos libres, ejecutar algoritmo de reemplazo
-        if (strcmp(memoria->algoritmo_reemplazo, "LRU") == 0) {
+        if (memoria->algoritmo_reemplazo == LRU) {
             numero_marco = memoria_reemplazar_lru(memoria, query_id);
         } else { // CLOCK-M
             numero_marco = memoria_reemplazar_clock_m(memoria, query_id);

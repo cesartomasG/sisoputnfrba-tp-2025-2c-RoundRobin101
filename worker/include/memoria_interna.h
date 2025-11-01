@@ -59,7 +59,7 @@ typedef struct {
     uint32_t tam_pagina;
     uint32_t cantidad_marcos;
     uint32_t retardo_memoria;
-    t_algoritmo_reemplazo* algoritmo_reemplazo;
+    t_algoritmo_reemplazo algoritmo_reemplazo;
     t_marco** marcos;
     t_list* tablas_paginas; // Lista de t_tabla_paginas
     uint32_t clock_puntero; // Para algoritmo CLOCK-M

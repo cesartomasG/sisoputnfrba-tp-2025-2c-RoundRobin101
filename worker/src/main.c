@@ -17,29 +17,29 @@ int es_numero(const char *str) {
     return 1;
 }
 
-int validar_cantidad_argumentos(int argc, char* argv[]) {
+bool validar_cantidad_argumentos(int argc, char* argv[]) {
 
     if(argc != 3){
         printf("Error al inicializar el módulo Worker. Cantidad incorrecta de argumentos.\n");
         printf("Uso correcto: %s <archivo_config> <worker_id>\n", argv[0]);
-        return EXIT_FAILURE;
+        return false;
     }
 
     // Verificamos que el archivo de configuración exista
     FILE *archivo = fopen(argv[1], "r");
     if (archivo == NULL) {
         fprintf(stderr, "Error: no se pudo abrir el archivo de configuración '%s'.\n", argv[1]);
-        return EXIT_FAILURE;
+        return false;
     }
     fclose(archivo);
 
     // Verificar que el worker_id sea un número entero válido
     if (!es_numero(argv[2])) {
         printf("Error: el worker_id debe ser un número entero (recibido: '%s').\n", argv[2]);
-        return EXIT_FAILURE;
+        return false;
     }
 
-    return 1;
+    return true;
 }
 
 void signal_handler_worker(int signum) {
@@ -93,15 +93,17 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     // Cargamos la configuración
     worker->config = cargar_worker_config(config_path);
 
+    if (!worker->config) {
+    // Crear logger mínimo para poder loguear
+    t_log* logger_temp = log_create("worker.log", "WORKER", true, LOG_LEVEL_INFO);
+    log_error(logger_temp, "Error al cargar el archivo de configuración");
+    log_destroy(logger_temp);
+    free(worker);
+    return NULL;
+    }
+
     // Creamos el logger
     worker->logger = crear_worker_logger(worker->config->log_level);
-    
-    if(!worker->config){
-        log_error(worker->logger, "Error al cargar el archivo de configuración");
-        log_destroy(worker->logger);
-        free(worker);
-        exit(EXIT_FAILURE);
-    }
 
     // Inicializamos el resto del Worker
     worker->master_socket = -1;
@@ -229,7 +231,6 @@ void destruir_worker_config(t_worker_config* config){
         free(config->puerto_master);
         free(config->ip_storage);
         free(config->puerto_storage);
-        //free(config->algoritmo_reemplazo);
         free(config->path_queries);
         free(config->log_level);
         free(config);
