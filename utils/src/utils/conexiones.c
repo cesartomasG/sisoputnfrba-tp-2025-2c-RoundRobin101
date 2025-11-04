@@ -134,6 +134,23 @@ void send_path(t_log* logger, int socket, char* path) {
     eliminar_paquete(paquete);
 }
 
+void send_pcb(t_log* logger, int socket, uint32_t query_id, char* path, uint32_t pc) {
+    log_trace(logger, "Enviando PCB: query_id=%u, path=%s, pc=%u", query_id, path, pc);
+
+    // Calcular tamaño del buffer: query_id + (length + string) + pc
+    int buffer_size = sizeof(uint32_t) + sizeof(uint32_t) + strlen(path) + 1 + sizeof(uint32_t);
+    t_buffer* buffer = buffer_create(buffer_size);
+    
+    int offset = 0;
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_string(buffer, &offset, path);
+    buffer_add_uint32(buffer, &offset, pc);
+
+    t_paquete* paquete = crear_paquete(PCB, buffer);
+    enviar_paquete(logger, paquete, socket);
+    eliminar_paquete(paquete);
+}
+
 char* recv_path(t_log* logger, t_paquete* paquete) {
     if (paquete->codigo_operacion != PATH) {
         log_error(logger, "Se esperaba PATH pero llegó %d", paquete->codigo_operacion);

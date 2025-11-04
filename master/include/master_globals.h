@@ -17,3 +17,7 @@ extern pthread_mutex_t MUTEX_COLA_EXIT;
 extern sem_t SEM_TRABAJO_DISPONIBLE; 
 
 extern t_algoritmo_selector g_selector_pcb; 
+
+// Workers conectados y su estado
+extern t_list* WORKERS_CONECTADOS;
+extern pthread_mutex_t MUTEX_WORKERS;

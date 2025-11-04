@@ -1,4 +1,6 @@
 #include "manejar_query_control.h"
+#include "planificador.h"
+#include "manejar_worker.h"
 
 void manejar_query_control(t_log* logger, int fd_cliente) {
     log_debug(logger, "Se conectó un Query_Control. Asignando ID y procesando PCB.");
@@ -19,6 +21,8 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     pcb->mutex = mutex_proceso;
     pcb->cond = cond_proceso;
     pcb->result = NULL;
+    pcb->fd_query_control = fd_cliente;  // Guardar el FD para notificaciones
+    pcb->program_counter = 0;  // Inicializar PC en 0
 
     // 2. Recibir PATH
     t_paquete* paquete_path = recibir_paquete(logger, fd_cliente);
@@ -62,8 +66,54 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
          pcb->path_archivo_query, pcb->prioridad, pcb->id_query);
 
     
-    // 4. Agregar a la cola de Ready y aguardar hasta que Worker ponga resultado
+    // 4. Agregar a la cola de Ready
     agregar_a_cola_ready(pcb);
+
+    // 4.1 Proactivo: Si el algoritmo es de prioridades/aging, evaluar desalojo
+    // Nota: simple detection del algoritmo leyendo el selector actual (g_selector_pcb == planificador_prioridad)
+    bool algoritmo_prioridad = (g_selector_pcb == &planificador_prioridad);
+    if (algoritmo_prioridad) {
+        // Ver si hay worker libre
+        bool hay_libre = false;
+        pthread_mutex_lock(&MUTEX_WORKERS);
+        for (int i = 0; i < list_size(WORKERS_CONECTADOS); i++) {
+            t_worker_info* wi = list_get(WORKERS_CONECTADOS, i);
+            if (!wi->ocupado) { hay_libre = true; break; }
+        }
+        pthread_mutex_unlock(&MUTEX_WORKERS);
+
+        if (!hay_libre) {
+            // Buscar en EXEC la query con menor prioridad (peor)
+            pthread_mutex_lock(&MUTEX_COLA_EXEC);
+            t_pcb_query* peor_exec = NULL;
+            for (int i = 0; i < list_size(COLA_EXEC); i++) {
+                t_pcb_query* e = list_get(COLA_EXEC, i);
+                if (peor_exec == NULL || e->prioridad > peor_exec->prioridad) {
+                    peor_exec = e;
+                }
+            }
+            pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+
+            if (peor_exec != NULL && pcb->prioridad < peor_exec->prioridad) {
+                // Identificar el worker que ejecuta peor_exec
+                int fd_worker_a_desalojar = -1;
+                pthread_mutex_lock(&MUTEX_WORKERS);
+                for (int i = 0; i < list_size(WORKERS_CONECTADOS); i++) {
+                    t_worker_info* wi = list_get(WORKERS_CONECTADOS, i);
+                    if (wi->ocupado && wi->pcb_actual == peor_exec) {
+                        fd_worker_a_desalojar = wi->fd_worker; break;
+                    }
+                }
+                pthread_mutex_unlock(&MUTEX_WORKERS);
+
+                if (fd_worker_a_desalojar != -1) {
+                    log_info(logger, "## Desalojo proactivo: Query %d (prio %d) desalojará a Query %d (prio %d)",
+                             pcb->id_query, pcb->prioridad, peor_exec->id_query, peor_exec->prioridad);
+                    solicitar_desalojo_a_worker(logger, fd_worker_a_desalojar);
+                }
+            }
+        }
+    }
 
     // Bloqueo por condición: esperamos que pcb->result sea llenado por el Worker
     pthread_mutex_lock(pcb->mutex);
@@ -74,30 +124,12 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     // Al salir del loop, pcb->result contiene el resultado
     pthread_mutex_unlock(pcb->mutex);
 
-    /*
-    // ... Código de recepción de PATH y PRIORIDAD ...
-    // Asocia el FD del cliente al PCB para saber a dónde enviar el  resultado
-    pcb->fd_cliente = fd_cliente; 
- 
-
-    // 6. BLOQUEO: Espera a que el Worker despierte este hilo con el resultado
-    // (Esto requiere un mecanismo de sincronización que bloquee este hilo:
-    //  - Podrías usar una Variable Condición específica para este PCB o FD,
-    //  - o simplemente el hilo queda bloqueado en 'recibir_paquete' esperando la respuesta
-    //    del Worker, aunque esto es menos robusto.)
-    
-    // Simplificado por ahora (requiere más lógica de sincronización):
-    */
-    
     // acá query control se despierta y manda la respuesta al fd correspondiente:
     log_debug(logger, "[MASTER] respuesta del worker: %s.", pcb->result);
     send_query_result(logger, fd_cliente, pcb->result);
 
-    // ... El hilo despierta aquí ...
-    // ... y al final, manejar la desconexión
     log_debug(logger, "[Query %d] Proceso finalizado. Cerrando conexión.", pcb->id_query);
 
-    // Cleanup sync primitives
     // Remover PCB de COLA_EXIT si fue agregado por el Worker
     pthread_mutex_lock(&MUTEX_COLA_EXIT);
     int idx_exit = -1;

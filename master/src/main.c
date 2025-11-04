@@ -28,12 +28,10 @@ pthread_mutex_t MUTEX_COLA_EXIT;
 sem_t SEM_TRABAJO_DISPONIBLE; 
 
 t_algoritmo_selector g_selector_pcb = NULL;
+// Inicialización de estructura de workers conectados
+t_list* WORKERS_CONECTADOS = NULL;
+pthread_mutex_t MUTEX_WORKERS;
 
-
-// Para resolver el consumo y envio de querys,
-// vamos a tener listas globales gestionadas por mutex y semaforos, un hilo de planificacion, y hilos por cada worker y query control
-// Todo esto bajo una logica productor-consumidor
-// Por ahora para este checkpoint envio el path al worker de forma hardcodeada
 
 void* manejar_cliente(void* arg) {
     int fd_cliente = *(int*)arg;
@@ -76,8 +74,12 @@ int main(int argc, char* argv[]) {
     char* algoritmo_planificacion;
     char* tiempo_aging;
 
-	// Este valor entra por como argumento
-    config = iniciar_config("master.config");
+    if (argc != 2) {
+        fprintf(stderr, "Uso: %s <archivo_config>\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    char *archivo_config = argv[1];
+    config = iniciar_config(archivo_config);
 
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
     puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
@@ -121,6 +123,10 @@ int main(int argc, char* argv[]) {
     pthread_mutex_init(&MUTEX_COLA_READY, NULL);
     // Semaforo binario o contador, inicializado en 0 (no hay PCBs listos)
     sem_init(&SEM_TRABAJO_DISPONIBLE, 0, 0); 
+
+    // Inicializar workers conectados
+    WORKERS_CONECTADOS = list_create();
+    pthread_mutex_init(&MUTEX_WORKERS, NULL);
 
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);

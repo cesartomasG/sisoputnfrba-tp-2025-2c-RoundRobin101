@@ -22,6 +22,7 @@ void enviar_tipo_cliente(t_log* logger, int fd_conexion, op_code_t tipo_cliente)
 
 void send_valor_numerico(t_log* logger, int socket, op_code_t codigo, uint32_t valor);
 void send_path(t_log* logger, int socket, char* path);
+void send_pcb(t_log* logger, int socket, uint32_t query_id, char* path, uint32_t pc);
 
 char* recv_path(t_log* logger, t_paquete* paquete);
 uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete); 

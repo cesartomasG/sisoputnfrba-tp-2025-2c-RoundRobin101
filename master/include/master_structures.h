@@ -1,6 +1,8 @@
 #ifndef MASTER_STRUCTURES_H
 #define MASTER_STRUCTURES_H
 
+#include <stdbool.h>
+#include <stdbool.h>
 #include <commons/collections/list.h> // Si usas listas de commons
 typedef enum {
     READY,
@@ -17,8 +19,15 @@ typedef struct {
     pthread_mutex_t* mutex;
     pthread_cond_t* cond;
     char* result;
-    // int socket_query_control;
+    int fd_query_control;  // FD del Query_Control para notificar desconexiones
 } t_pcb_query;
+
+// Estructura para mantener información de workers conectados
+typedef struct {
+    int fd_worker;
+    bool ocupado;
+    t_pcb_query* pcb_actual;  // NULL si está libre, apunta al PCB en ejecución si está ocupado
+} t_worker_info;
 
 typedef t_pcb_query* (*t_algoritmo_selector)(t_list* cola_ready);
 
