@@ -23,6 +23,8 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     pcb->result = NULL;
     pcb->fd_query_control = fd_cliente;  // Guardar el FD para notificaciones
     pcb->program_counter = 0;  // Inicializar PC en 0
+    pcb->tiempo_ingreso_ready = 0;  // Se inicializa cuando entra a READY
+    pcb->prioridad_original = 0;  // Se setea después de recibir prioridad
 
     // 2. Recibir PATH
     t_paquete* paquete_path = recibir_paquete(logger, fd_cliente);
@@ -57,6 +59,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
         return;
     }
     pcb->prioridad = recv_valor_numerico(logger, paquete_prio); // Suponiendo una función 'recv_prioridad'
+    pcb->prioridad_original = pcb->prioridad;  // Guardar prioridad original
     log_trace(logger, "[Query %d] Prioridad recibida: %d", pcb->id_query, pcb->prioridad);
     eliminar_paquete(paquete_prio);
 
@@ -162,6 +165,9 @@ int obtener_proximo_id_query() {
 }
 
 void agregar_a_cola_ready(t_pcb_query* pcb) {
+    // Marcar timestamp de ingreso a READY para aging
+    pcb->tiempo_ingreso_ready = time(NULL);
+    
     pthread_mutex_lock(&MUTEX_COLA_READY);
     list_add(COLA_READY, pcb);
     pthread_mutex_unlock(&MUTEX_COLA_READY);

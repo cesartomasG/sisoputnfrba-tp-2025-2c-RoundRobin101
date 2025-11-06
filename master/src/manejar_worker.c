@@ -175,6 +175,7 @@ void manejar_worker(t_log* logger, int fd_cliente) {
 
             // Volver a READY
             pcb_a_ejecutar->estado = READY;
+            pcb_a_ejecutar->tiempo_ingreso_ready = time(NULL);  // Reset timestamp para aging
             pthread_mutex_lock(&MUTEX_COLA_READY);
             list_add(COLA_READY, pcb_a_ejecutar);
             pthread_mutex_unlock(&MUTEX_COLA_READY);

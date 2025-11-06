@@ -1,4 +1,8 @@
 #include "planificador.h"
+#include <unistd.h>
+#include <commons/log.h>
+
+extern t_log* logger;
 
 t_pcb_query* planificador_fifo(t_list* cola_ready) {
     // En una t_list, el primer elemento (índice 0) es el FIFO.
@@ -32,5 +36,41 @@ t_pcb_query* planificador_prioridad(t_list* cola_ready) {
     if (indice_a_remover != -1) {
         return (t_pcb_query*) list_remove(cola_ready, indice_a_remover);
     }
+    return NULL;
+}
+
+// Thread de aging automático
+void* thread_aging(void* arg) {
+    int intervalo_ms = *((int*)arg);
+    
+    log_info(logger, "Thread de aging iniciado. Intervalo: %d ms", intervalo_ms);
+    
+    while (1) {
+        // Dormir el intervalo especificado (convertir ms a microsegundos)
+        usleep(intervalo_ms * 1000);
+        
+        // Recorrer COLA_READY y aplicar aging
+        pthread_mutex_lock(&MUTEX_COLA_READY);
+        
+        for (int i = 0; i < list_size(COLA_READY); i++) {
+            t_pcb_query* pcb = list_get(COLA_READY, i);
+            
+            // Calcular tiempo transcurrido en READY
+            time_t ahora = time(NULL);
+            double segundos_en_ready = difftime(ahora, pcb->tiempo_ingreso_ready);
+            
+            // Si pasó al menos el intervalo completo y la prioridad puede mejorar
+            if (segundos_en_ready >= (intervalo_ms / 1000.0) && pcb->prioridad > 0) {
+                pcb->prioridad--;
+                pcb->tiempo_ingreso_ready = ahora; // Reset del contador
+                
+                log_info(logger, "## Aging: Query %d - Prioridad actualizada: %d -> %d (Original: %d)", 
+                         pcb->id_query, pcb->prioridad + 1, pcb->prioridad, pcb->prioridad_original);
+            }
+        }
+        
+        pthread_mutex_unlock(&MUTEX_COLA_READY);
+    }
+    
     return NULL;
 }

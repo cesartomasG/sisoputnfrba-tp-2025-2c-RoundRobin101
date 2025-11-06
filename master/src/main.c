@@ -128,6 +128,26 @@ int main(int argc, char* argv[]) {
     WORKERS_CONECTADOS = list_create();
     pthread_mutex_init(&MUTEX_WORKERS, NULL);
 
+    // Inicializar colas de EXEC y EXIT
+    COLA_EXEC = list_create();
+    pthread_mutex_init(&MUTEX_COLA_EXEC, NULL);
+    COLA_EXIT = list_create();
+    pthread_mutex_init(&MUTEX_COLA_EXIT, NULL);
+
+    // Lanzar thread de aging si el algoritmo es PRIORIDADES o AGING
+    pthread_t thread_aging_id;
+    if (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0) {
+        int* tiempo_aging_ptr = malloc(sizeof(int));
+        *tiempo_aging_ptr = atoi(tiempo_aging);
+        
+        if (pthread_create(&thread_aging_id, NULL, thread_aging, tiempo_aging_ptr) != 0) {
+            log_error(logger, "Error al crear thread de aging");
+            return 1;
+        }
+        pthread_detach(thread_aging_id);
+        log_info(logger, "Thread de aging iniciado con intervalo de %d ms", *tiempo_aging_ptr);
+    }
+
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);
         if (fd_cliente != -1) {

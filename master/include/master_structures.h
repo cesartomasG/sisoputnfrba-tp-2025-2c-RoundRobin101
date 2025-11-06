@@ -2,7 +2,7 @@
 #define MASTER_STRUCTURES_H
 
 #include <stdbool.h>
-#include <stdbool.h>
+#include <time.h>
 #include <commons/collections/list.h> // Si usas listas de commons
 typedef enum {
     READY,
@@ -14,12 +14,14 @@ typedef struct {
     int id_query;
     t_estado_query estado;
     int prioridad;
+    int prioridad_original;  // Prioridad inicial antes de aging
     int program_counter;
     char* path_archivo_query;
     pthread_mutex_t* mutex;
     pthread_cond_t* cond;
     char* result;
     int fd_query_control;  // FD del Query_Control para notificar desconexiones
+    time_t tiempo_ingreso_ready;  // Timestamp para aging
 } t_pcb_query;
 
 // Estructura para mantener información de workers conectados
