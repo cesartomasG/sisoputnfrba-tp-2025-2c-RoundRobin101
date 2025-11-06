@@ -10,7 +10,7 @@
 void manejar_worker(t_log* logger, int fd_cliente);
 
 // Helpers para administración de workers
-void registrar_worker(int fd_worker);
+void registrar_worker(t_log* logger, int fd_worker, int worker_id);
 void desregistrar_worker(int fd_worker);
 
 // Solicitud de desalojo (a implementar en paso siguiente)

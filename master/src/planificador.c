@@ -43,7 +43,7 @@ t_pcb_query* planificador_prioridad(t_list* cola_ready) {
 void* thread_aging(void* arg) {
     int intervalo_ms = *((int*)arg);
     
-    log_info(logger, "Thread de aging iniciado. Intervalo: %d ms", intervalo_ms);
+    log_debug(logger, "Thread de aging iniciado. Intervalo: %d ms", intervalo_ms);
     
     while (1) {
         // Dormir el intervalo especificado (convertir ms a microsegundos)
@@ -61,11 +61,12 @@ void* thread_aging(void* arg) {
             
             // Si pasó al menos el intervalo completo y la prioridad puede mejorar
             if (segundos_en_ready >= (intervalo_ms / 1000.0) && pcb->prioridad > 0) {
+                int prioridad_anterior = pcb->prioridad;
                 pcb->prioridad--;
                 pcb->tiempo_ingreso_ready = ahora; // Reset del contador
                 
-                log_info(logger, "## Aging: Query %d - Prioridad actualizada: %d -> %d (Original: %d)", 
-                         pcb->id_query, pcb->prioridad + 1, pcb->prioridad, pcb->prioridad_original);
+                log_info(logger, "## %d Cambio de prioridad: %d - %d", 
+                         pcb->id_query, prioridad_anterior, pcb->prioridad);
             }
         }
         

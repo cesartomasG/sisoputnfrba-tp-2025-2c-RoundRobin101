@@ -11,4 +11,8 @@ void manejar_query_control(t_log* logger, int fd_cliente);
 int obtener_proximo_id_query();
 void agregar_a_cola_ready(t_pcb_query* pcb);
 
+// Funciones para manejo de cancelación
+void cancelar_query(t_log* logger, t_pcb_query* pcb);
+void* thread_monitor_qc_desconexiones(void* arg);
+
 #endif

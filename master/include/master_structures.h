@@ -26,7 +26,8 @@ typedef struct {
 
 // Estructura para mantener información de workers conectados
 typedef struct {
-    int fd_worker;
+    int worker_id;        // ID del worker recibido en el handshake
+    int fd_worker;        // File descriptor de la conexión
     bool ocupado;
     t_pcb_query* pcb_actual;  // NULL si está libre, apunta al PCB en ejecución si está ocupado
 } t_worker_info;

@@ -1,6 +1,7 @@
 #include <utils/conexiones.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <commons/collections/dictionary.h>
 #include "innit.h"
 #include "manejar_query_control.h"
 #include "manejar_worker.h"
@@ -31,6 +32,10 @@ t_algoritmo_selector g_selector_pcb = NULL;
 // Inicialización de estructura de workers conectados
 t_list* WORKERS_CONECTADOS = NULL;
 pthread_mutex_t MUTEX_WORKERS;
+
+// Mapeo FD Query_Control -> PCB
+t_dictionary* MAP_FD_QC_TO_PCB = NULL;
+pthread_mutex_t MUTEX_MAP_QC;
 
 
 void* manejar_cliente(void* arg) {
@@ -128,6 +133,10 @@ int main(int argc, char* argv[]) {
     WORKERS_CONECTADOS = list_create();
     pthread_mutex_init(&MUTEX_WORKERS, NULL);
 
+    // Inicializar mapeo FD Query_Control -> PCB
+    MAP_FD_QC_TO_PCB = dictionary_create();
+    pthread_mutex_init(&MUTEX_MAP_QC, NULL);
+
     // Inicializar colas de EXEC y EXIT
     COLA_EXEC = list_create();
     pthread_mutex_init(&MUTEX_COLA_EXEC, NULL);
@@ -145,8 +154,16 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         pthread_detach(thread_aging_id);
-        log_info(logger, "Thread de aging iniciado con intervalo de %d ms", *tiempo_aging_ptr);
+        log_debug(logger, "Thread de aging iniciado con intervalo de %d ms", *tiempo_aging_ptr);
     }
+
+    // Lanzar thread monitor de desconexiones de Query_Control
+    pthread_t thread_monitor_qc;
+    if (pthread_create(&thread_monitor_qc, NULL, thread_monitor_qc_desconexiones, logger) != 0) {
+        log_error(logger, "Error al crear thread monitor de desconexiones QC");
+        return 1;
+    }
+    pthread_detach(thread_monitor_qc);
 
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);
