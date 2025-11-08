@@ -5,6 +5,7 @@
 #include <commons/config.h>
 #include <limits.h>
 #include <stddef.h>
+#include <pthread.h>
 
 #define SUPERBLOCK_FILE      "superblock.config"
 #define BITMAP_FILE          "bitmap.bin"
@@ -19,9 +20,40 @@
  */
 int inicializar_storage(char* punto_montaje, char* fresh_start, t_log* logger, int* block_size, int* total_blocks);
 char* calcular_md5_bloque(const char* ruta_bloque, size_t block_size);
+char* calcular_md5_contenido(const void* contenido, size_t tamanio);
+int buscar_bloque_por_md5(const char* punto_montaje, const char* md5_hash, t_log* logger);
 
 // Acceso al bitmap mapeado en memoria (FRESH START=FALSE))
 void*  storage_bitmap_ptr(void);
 size_t storage_bitmap_bytes(void);
+
+// Sincronización de recursos del FS
+void storage_sync_init(void);
+void storage_sync_destroy(void);
+
+// Locks granulares (usar según corresponda)
+void storage_lock_fs(void);
+void storage_unlock_fs(void);
+void storage_lock_bitmap(void);
+void storage_unlock_bitmap(void);
+void storage_lock_hash(void);
+void storage_unlock_hash(void);
+
+// Helpers de bitmap (requieren lock_bitmap antes de usar)
+void bitmap_set_bit(int block_num);
+void bitmap_clear_bit(int block_num);
+int bitmap_get_bit(int block_num);
+int bitmap_find_first_free(void);
+
+// Metadata de File:Tag
+typedef struct {
+    int* bloques;       // array de números de bloque
+    int cantidad_bloques;
+    int tamanio;        // tamaño total en bytes
+} t_metadata;
+
+t_metadata* metadata_leer(const char* punto_montaje, const char* file, const char* tag, t_log* logger);
+int metadata_escribir(const char* punto_montaje, const char* file, const char* tag, t_metadata* meta, t_log* logger);
+void metadata_destruir(t_metadata* meta);
 
 #endif /* STORAGE_FUNCTIONS_H_ */

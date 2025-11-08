@@ -7,19 +7,46 @@
 t_log* logger;
 int block_size;
 int total_blocks;
+char* punto_montaje_global; // Punto de montaje del FS
+int retardo_operacion_global; // Retardo para operaciones (microsegundos)
+int retardo_acceso_bloque_global; // Retardo para acceso a bloque (microsegundos)
+
+// Variables para tracking de workers
+static int worker_count = 0;
+static pthread_mutex_t worker_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 void* manejar_cliente(void* arg) {
     int fd_cliente = *(int*) arg;
     free(arg);
 
-    log_debug(logger, "Se conectó un Worker. mostrando ID.");
-
+    // Enviar BLOCK_SIZE al Worker
     send_valor_numerico(logger, fd_cliente, BLOCK_SIZE, block_size);
+    
+    // Recibir WORKER_ID del Worker
+    t_paquete* paquete_handshake = recibir_paquete(logger, fd_cliente);
+    if (paquete_handshake == NULL || paquete_handshake->codigo_operacion != WORKER) {
+        log_error(logger, "Error en handshake con Worker");
+        liberar_conexion(logger, fd_cliente);
+        return NULL;
+    }
+    
+    int offset = 0;
+    uint32_t worker_id = buffer_read_uint32(paquete_handshake->buffer, &offset);
+    eliminar_paquete(paquete_handshake);
+    
+    pthread_mutex_lock(&worker_mutex);
+    worker_count++;
+    pthread_mutex_unlock(&worker_mutex);
+    
+    log_info(logger, "##Se conecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
 
     while (1) {
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
         if (paquete == NULL) {
-            log_debug(logger, "Worker desconectado. Finalizando.");
+            pthread_mutex_lock(&worker_mutex);
+            worker_count--;
+            pthread_mutex_unlock(&worker_mutex);
+            log_info(logger, "##Se desconecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
             liberar_conexion(logger, fd_cliente);
             break;
         }
@@ -58,8 +85,11 @@ int main(int argc, char* argv[]) {
     puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     fresh_start = config_get_string_value(config, "FRESH_START");
     punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
+    punto_montaje_global = punto_montaje; // Guardar en global
     retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
     retardo_acceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
+    retardo_operacion_global = retardo_operacion;
+    retardo_acceso_bloque_global = retardo_acceso_bloque;
 
     log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
     log_debug(logger, "El puerto es: %s", puerto_escucha);
@@ -86,18 +116,25 @@ int main(int argc, char* argv[]) {
     }
     log_debug(logger, "Montaje inicializado correctamente.");
 
-	while (1) {
-        int* fd_cliente = esperar_cliente(logger, socket_escucha);
-        if (fd_cliente != -1) {
+    // Inicializamos sincronización de FS
+    storage_sync_init();
+
+    while (1) {
+        int fd = esperar_cliente(logger, socket_escucha);
+        if (fd != -1) {
+            int* fd_cliente = malloc(sizeof(int));
+            *fd_cliente = fd;
+            
             pthread_t thread;
             pthread_create(&thread, NULL, manejar_cliente, fd_cliente);
             pthread_detach(thread);
-        } else{
+        } else {
             log_error(logger, "Error al aceptar worker");
         }
     }
     
     // Cierre del servidor (solo si el programa termina)
+    storage_sync_destroy();
     terminar_programa(socket_escucha, logger, config);
 
     return 0;
