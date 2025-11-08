@@ -30,6 +30,17 @@ uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete);
 void send_query_result(t_log* logger, int socket, char* result);
 char* recv_query_result(t_log* logger, t_paquete* paquete);
 
+typedef struct {
+    uint32_t query_id;
+    char* file;
+    char* tag;
+    uint32_t tamanio;
+    void* contenido;
+} t_read_response;
+
+t_read_response* recv_read_response(t_log* logger, t_paquete* paquete);
+void free_read_response(t_read_response* response);
+
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion);
 t_paquete* recibir_paquete(t_log* logger, int socket_cliente);
 

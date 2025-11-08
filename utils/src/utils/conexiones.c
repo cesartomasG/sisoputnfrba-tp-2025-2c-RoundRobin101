@@ -189,6 +189,41 @@ char* recv_query_result(t_log* logger, t_paquete* paquete) {
     return resultado;
 }
 
+t_read_response* recv_read_response(t_log* logger, t_paquete* paquete) {
+    if (paquete->codigo_operacion != READ_RESPONSE) {
+        log_error(logger, "Se esperaba READ_RESPONSE pero llegó %d", paquete->codigo_operacion);
+        return NULL;
+    }
+
+    t_read_response* response = malloc(sizeof(t_read_response));
+    int offset = 0;
+    
+    // Deserializar query_id, file, tag, tamanio, contenido
+    response->query_id = buffer_read_uint32(paquete->buffer, &offset);
+    response->file = buffer_read_string(paquete->buffer, &offset);
+    response->tag = buffer_read_string(paquete->buffer, &offset);
+    response->tamanio = buffer_read_uint32(paquete->buffer, &offset);
+    
+    // Leer el contenido (bytes)
+    response->contenido = malloc(response->tamanio);
+    memcpy(response->contenido, paquete->buffer->stream + offset, response->tamanio);
+    offset += response->tamanio;
+    
+    log_trace(logger, "READ_RESPONSE recibido: query_id=%u, file=%s, tag=%s, tamanio=%u", 
+              response->query_id, response->file, response->tag, response->tamanio);
+
+    return response;
+}
+
+void free_read_response(t_read_response* response) {
+    if (response == NULL) return;
+    
+    free(response->file);
+    free(response->tag);
+    free(response->contenido);
+    free(response);
+}
+
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion) {
     int bytes;
     void* a_enviar = serializar_paquete(logger, paquete, &bytes);
