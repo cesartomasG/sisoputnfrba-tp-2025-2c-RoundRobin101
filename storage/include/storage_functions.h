@@ -4,6 +4,7 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <limits.h>
+#include <stddef.h>
 
 #define SUPERBLOCK_FILE      "superblock.config"
 #define BITMAP_FILE          "bitmap.bin"
@@ -18,5 +19,9 @@
  */
 int inicializar_storage(char* punto_montaje, char* fresh_start, t_log* logger, int* block_size, int* total_blocks);
 char* calcular_md5_bloque(const char* ruta_bloque, size_t block_size);
+
+// Acceso al bitmap mapeado en memoria (FRESH START=FALSE))
+void*  storage_bitmap_ptr(void);
+size_t storage_bitmap_bytes(void);
 
 #endif /* STORAGE_FUNCTIONS_H_ */

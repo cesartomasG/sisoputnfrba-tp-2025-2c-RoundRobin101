@@ -11,6 +11,15 @@
 #include <commons/crypto.h>
 #include <sys/mman.h>
 
+// ============================================================
+// Globals del bitmap (simple cache en proceso Storage)
+// ============================================================
+static void*  g_bitmap_ptr   = NULL;     // puntero mmapeado
+static size_t g_bitmap_bytes = 0;        // tamaño en bytes
+
+void* storage_bitmap_ptr(void) { return g_bitmap_ptr; }
+size_t storage_bitmap_bytes(void) { return g_bitmap_bytes; }
+
 char* calcular_md5_bloque(const char* ruta_bloque, size_t block_size) {
     int fd = open(ruta_bloque, O_RDONLY);
     if (fd == -1) {
@@ -257,26 +266,39 @@ int inicializar_storage(char* punto_montaje, char* fresh_start, t_log* logger, i
 
     } else {
         log_trace(logger, "FRESH_START=FALSE → montando estructura existente");
-        // Lógica que iría en el else (FRESH_START=FALSE)
 
         // 1. Abrir el archivo bitmap existente
         char ruta_bitmap[PATH_MAX];
         snprintf(ruta_bitmap, sizeof(ruta_bitmap), "%s/%s", punto_montaje, BITMAP_FILE);
         int bitmap_fd = open(ruta_bitmap, O_RDWR);
+        if (bitmap_fd == -1) {
+            log_error(logger, "No se pudo abrir bitmap '%s': %s", ruta_bitmap, strerror(errno));
+            return -1;
+        }
 
-        // 2. Calcular el tamaño
-        size_t bitmap_bytes = (*total_blocks) / 8; 
+        // 2. Calcular el tamaño (división entera; asumimos total_blocks múltiplo de 8)
+        size_t bitmap_bytes = (*total_blocks) / 8;
+        if (bitmap_bytes == 0) {
+            log_error(logger, "Tamaño de bitmap calculado en 0 (total_blocks=%d)", *total_blocks);
+            close(bitmap_fd);
+            return -1;
+        }
 
         // 3. Mapear a memoria
         void* bitmap_memoria = mmap(NULL, bitmap_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, bitmap_fd, 0);
-
-        // 4. Guardar 'bitmap_memoria' en una estructura global de tu Storage.
-
-        //TODO: guardar bitmap_memoria en estructura global
-
+        if (bitmap_memoria == MAP_FAILED) {
+            log_error(logger, "Fallo mmap del bitmap: %s", strerror(errno));
+            close(bitmap_fd);
+            return -1;
+        }
         close(bitmap_fd);
-        log_trace(logger, "Bitmap mapeado a memoria para uso");
+
+        // 4. Guardar en globals
+        g_bitmap_ptr = bitmap_memoria;
+        g_bitmap_bytes = bitmap_bytes;
+        log_trace(logger, "Bitmap mapeado a memoria (ptr=%p, bytes=%zu)", g_bitmap_ptr, g_bitmap_bytes);
     }
+    
 
     return 0;
 }

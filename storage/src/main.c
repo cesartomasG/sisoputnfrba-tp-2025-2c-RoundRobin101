@@ -37,7 +37,7 @@ void* manejar_cliente(void* arg) {
     return NULL;
 }
 
-int main(void) {
+int main(int argc, char* argv[]) {
 	
     t_config* config;
     char* puerto_escucha;
@@ -47,7 +47,12 @@ int main(void) {
     int retardo_operacion;
     int retardo_acceso_bloque;
 
-    config = iniciar_config("storage.config");
+    if (argc != 2) {
+        fprintf(stderr, "Uso: %s <archivo_config>\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    char *archivo_config = argv[1];
+    config = iniciar_config(archivo_config);
 
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
     puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
