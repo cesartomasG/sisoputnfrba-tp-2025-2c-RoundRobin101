@@ -50,10 +50,26 @@ typedef struct {
     int* bloques;       // array de números de bloque
     int cantidad_bloques;
     int tamanio;        // tamaño total en bytes
+    // Estado del tag/file: WORK_IN_PROGRESS | COMMITED (string para simplicidad inicial)
+    char* estado;
 } t_metadata;
 
 t_metadata* metadata_leer(const char* punto_montaje, const char* file, const char* tag, t_log* logger);
 int metadata_escribir(const char* punto_montaje, const char* file, const char* tag, t_metadata* meta, t_log* logger);
 void metadata_destruir(t_metadata* meta);
+
+// Hash index helpers (bloque_fisico=md5)
+int hash_index_set(const char* punto_montaje, int bloque_fisico, const char* md5_hash, t_log* logger); // crea o reemplaza entrada
+int hash_index_remove(const char* punto_montaje, int bloque_fisico, t_log* logger); // elimina entrada si existe
+
+// Consulta de nlink del bloque físico (devuelve st_nlink o -1 si falla)
+int physical_block_nlink(const char* punto_montaje, int bloque_fisico, t_log* logger);
+
+// MD5 de buffer completo (block_size fijo)
+char* calcular_md5_buffer_completo(const void* buffer, size_t block_size);
+
+// Paths helpers
+void ruta_bloque_fisico(char* dest, size_t dest_len, const char* punto_montaje, int bloque_fisico);
+void ruta_bloque_logico(char* dest, size_t dest_len, const char* punto_montaje, const char* file, const char* tag, int bloque_logico);
 
 #endif /* STORAGE_FUNCTIONS_H_ */

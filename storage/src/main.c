@@ -39,16 +39,11 @@ void* manejar_cliente(void* arg) {
     pthread_mutex_unlock(&worker_mutex);
     
     log_info(logger, "##Se conecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
-
+    
     while (1) {
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
         if (paquete == NULL) {
-            pthread_mutex_lock(&worker_mutex);
-            worker_count--;
-            pthread_mutex_unlock(&worker_mutex);
-            log_info(logger, "##Se desconecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
-            liberar_conexion(logger, fd_cliente);
-            break;
+            break; // desconectado
         }
 
         op_code_t op = paquete->codigo_operacion;
@@ -61,6 +56,11 @@ void* manejar_cliente(void* arg) {
         eliminar_paquete(paquete);
     }
 
+    pthread_mutex_lock(&worker_mutex);
+    worker_count--;
+    pthread_mutex_unlock(&worker_mutex);
+    log_info(logger, "##Se desconecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
+    liberar_conexion(logger, fd_cliente);
     return NULL;
 }
 
@@ -69,7 +69,6 @@ int main(int argc, char* argv[]) {
     t_config* config;
     char* puerto_escucha;
     char* fresh_start;
-    char* tiempo_aging;
     char* punto_montaje;
     int retardo_operacion;
     int retardo_acceso_bloque;
@@ -91,7 +90,7 @@ int main(int argc, char* argv[]) {
     retardo_operacion_global = retardo_operacion;
     retardo_acceso_bloque_global = retardo_acceso_bloque;
 
-    log_trace(logger, config_get_string_value(config, "LOG_LEVEL"));
+    log_trace(logger, "LOG LEVEL: %s", config_get_string_value(config, "LOG_LEVEL"));
     log_debug(logger, "El puerto es: %s", puerto_escucha);
     log_debug(logger, "Fresh start: %s", fresh_start);
     log_debug(logger, "Punto de montaje: %s", punto_montaje);

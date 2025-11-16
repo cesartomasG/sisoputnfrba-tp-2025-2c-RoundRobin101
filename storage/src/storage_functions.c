@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "storage_functions.h"
 #include <dirent.h>
 #include <sys/stat.h>
@@ -10,7 +11,6 @@
 #include <stdio.h>
 #include <commons/crypto.h>
 #include <sys/mman.h>
-
 // ============================================================
 // Globals del bitmap (simple cache en proceso Storage)
 // ============================================================
@@ -60,6 +60,8 @@ void bitmap_set_bit(int block_num) {
     int bit_offset = block_num % 8;
     unsigned char* bitmap = (unsigned char*)g_bitmap_ptr;
     bitmap[byte_index] |= (1 << bit_offset);
+    // asegurar persistencia inmediata del bitmap
+    msync(g_bitmap_ptr, g_bitmap_bytes, MS_SYNC);
 }
 
 void bitmap_clear_bit(int block_num) {
@@ -68,6 +70,8 @@ void bitmap_clear_bit(int block_num) {
     int bit_offset = block_num % 8;
     unsigned char* bitmap = (unsigned char*)g_bitmap_ptr;
     bitmap[byte_index] &= ~(1 << bit_offset);
+    // asegurar persistencia inmediata del bitmap
+    msync(g_bitmap_ptr, g_bitmap_bytes, MS_SYNC);
 }
 
 int bitmap_get_bit(int block_num) {
@@ -80,16 +84,12 @@ int bitmap_get_bit(int block_num) {
 
 int bitmap_find_first_free(void) {
     if (!g_bitmap_ptr) return -1;
-    unsigned char* bitmap = (unsigned char*)g_bitmap_ptr;
-    // Calcular total de bloques desde el tamaño del bitmap
-    int total_bits = g_bitmap_bytes * 8;
-    
+    int total_bits = (int)(g_bitmap_bytes * 8);
     for (int i = 0; i < total_bits; i++) {
-        if (!bitmap_get_bit(i)) {
-            return i;
-        }
+        int bit = bitmap_get_bit(i);
+        if (bit == 0) return i;
     }
-    return -1; // No hay bloques libres
+    return -1;
 }
 
 // ============================================================
@@ -113,6 +113,14 @@ t_metadata* metadata_leer(const char* punto_montaje, const char* file, const cha
         meta->tamanio = config_get_int_value(config, "TAMANIO");
     } else {
         meta->tamanio = 0;
+    }
+
+    // Leer ESTADO
+    if (config_has_property(config, "ESTADO")) {
+        char* estado_cfg = config_get_string_value(config, "ESTADO");
+        meta->estado = strdup(estado_cfg);
+    } else {
+        meta->estado = strdup("WORK_IN_PROGRESS"); // default si falta
     }
     
     // Leer BLOQUES (formato: BLOQUES=[1,2,3] o BLOQUES=[])
@@ -168,6 +176,10 @@ int metadata_escribir(const char* punto_montaje, const char* file, const char* t
     
     // Escribir TAMANIO
     fprintf(f, "TAMANIO=%d\n", meta->tamanio);
+    // Escribir ESTADO
+    if (meta->estado) {
+        fprintf(f, "ESTADO=%s\n", meta->estado);
+    }
     
     fclose(f);
     return 0;
@@ -176,6 +188,7 @@ int metadata_escribir(const char* punto_montaje, const char* file, const char* t
 void metadata_destruir(t_metadata* meta) {
     if (!meta) return;
     if (meta->bloques) free(meta->bloques);
+    if (meta->estado) free(meta->estado);
     free(meta);
 }
 
@@ -215,6 +228,11 @@ char* calcular_md5_contenido(const void* contenido, size_t tamanio) {
     return crypto_md5((char*)contenido, tamanio);
 }
 
+char* calcular_md5_buffer_completo(const void* buffer, size_t block_size) {
+    if (!buffer || block_size == 0) return NULL;
+    return crypto_md5((char*)buffer, block_size);
+}
+
 
 int buscar_bloque_por_md5(const char* punto_montaje, const char* md5_hash, t_log* logger) {
     if (!md5_hash) {
@@ -247,6 +265,119 @@ int buscar_bloque_por_md5(const char* punto_montaje, const char* md5_hash, t_log
     fclose(hash_file);
     return bloque_encontrado;
 }
+
+// ------------------------------------------------------------
+// Hash index helpers
+// Formato esperado: una línea por bloque físico "<n>=<md5>".
+// Para reemplazar: leer todo, modificar en memoria y reescribir.
+// ------------------------------------------------------------
+static int cargar_hash_index(const char* punto_montaje, t_log* logger, int** bloques, char*** hashes, int* count) {
+    char ruta[PATH_MAX];
+    snprintf(ruta, sizeof(ruta), "%s/%s", punto_montaje, HASH_INDEX_FILE);
+    FILE* f = fopen(ruta, "r");
+    if (!f) { *count = 0; return 0; }
+    char linea[512];
+    int cap = 16; int used = 0;
+    *bloques = malloc(sizeof(int)*cap);
+    *hashes = malloc(sizeof(char*)*cap);
+    while (fgets(linea, sizeof(linea), f)) {
+        int b; char h[128];
+        if (sscanf(linea, "%d=%127s", &b, h) == 2) {
+            if (used == cap) {
+                cap *= 2;
+                *bloques = realloc(*bloques, sizeof(int)*cap);
+                *hashes = realloc(*hashes, sizeof(char*)*cap);
+            }
+            (*bloques)[used] = b;
+            (*hashes)[used] = strdup(h);
+            used++;
+        }
+    }
+    fclose(f);
+    *count = used;
+    return 0;
+}
+
+static void liberar_hash_index_temp(int* bloques, char** hashes, int count) {
+    if (!bloques || !hashes) return;
+    for (int i=0;i<count;i++) free(hashes[i]);
+    free(bloques); free(hashes);
+}
+
+static int escribir_hash_index(const char* punto_montaje, t_log* logger, int* bloques, char** hashes, int count) {
+    char ruta[PATH_MAX];
+    snprintf(ruta, sizeof(ruta), "%s/%s", punto_montaje, HASH_INDEX_FILE);
+    FILE* f = fopen(ruta, "w");
+    if (!f) {
+        log_error(logger, "No se pudo abrir hash index para escribir: %s", ruta);
+        return -1;
+    }
+    for (int i=0;i<count;i++) fprintf(f, "%d=%s\n", bloques[i], hashes[i]);
+    fclose(f);
+    return 0;
+}
+
+int hash_index_set(const char* punto_montaje, int bloque_fisico, const char* md5_hash, t_log* logger) {
+    if (!md5_hash) return -1;
+    int* bloques=NULL; char** hashes=NULL; int count=0;
+    cargar_hash_index(punto_montaje, logger, &bloques, &hashes, &count);
+    bool replaced=false;
+    for (int i=0;i<count;i++) {
+        if (bloques[i]==bloque_fisico) { free(hashes[i]); hashes[i]=strdup(md5_hash); replaced=true; break; }
+    }
+    if (!replaced) {
+        bloques = realloc(bloques, sizeof(int)*(count+1));
+        hashes = realloc(hashes, sizeof(char*)*(count+1));
+        bloques[count]=bloque_fisico;
+        hashes[count]=strdup(md5_hash);
+        count++;
+    }
+    int r = escribir_hash_index(punto_montaje, logger, bloques, hashes, count);
+    liberar_hash_index_temp(bloques, hashes, count);
+    return r;
+}
+
+int hash_index_remove(const char* punto_montaje, int bloque_fisico, t_log* logger) {
+    int* bloques=NULL; char** hashes=NULL; int count=0;
+    cargar_hash_index(punto_montaje, logger, &bloques, &hashes, &count);
+    int write_count=0;
+    for (int i=0;i<count;i++) {
+        if (bloques[i]==bloque_fisico) {
+            free(hashes[i]);
+            continue; // skip
+        }
+        bloques[write_count]=bloques[i];
+        hashes[write_count]=hashes[i];
+        write_count++;
+    }
+    int r = escribir_hash_index(punto_montaje, logger, bloques, hashes, write_count);
+    // liberar solo los remanentes (los saltados ya free)
+    for (int i=write_count;i<count;i++) free(hashes[i]);
+    free(bloques); free(hashes);
+    return r;
+}
+
+int physical_block_nlink(const char* punto_montaje, int bloque_fisico, t_log* logger) {
+    char ruta[PATH_MAX];
+    snprintf(ruta, sizeof(ruta), "%s/%sblock%04d.dat", punto_montaje, DIR_PHYSICAL, bloque_fisico);
+    struct stat st;
+    if (stat(ruta, &st)==-1) {
+        log_warning(logger, "stat fallo en bloque fisico %d: %s", bloque_fisico, strerror(errno));
+        return -1;
+    }
+    return (int)st.st_nlink;
+}
+
+void ruta_bloque_fisico(char* dest, size_t dest_len, const char* punto_montaje, int bloque_fisico) {
+    // Compat legacy API (mantener firmas usadas). Si excede dest_len, se trunca pero ya no tenemos paths > PATH_MAX diseñados.
+    snprintf(dest, dest_len, "%s/%sblock%04d.dat", punto_montaje, DIR_PHYSICAL, bloque_fisico);
+}
+
+
+void ruta_bloque_logico(char* dest, size_t dest_len, const char* punto_montaje, const char* file, const char* tag, int bloque_logico) {
+    snprintf(dest, dest_len, "%s/%s/%s/%s/logical_blocks/%06d.dat", punto_montaje, DIR_FILES, file, tag, bloque_logico);
+}
+
 
 // ------------------------------------------------------------
 // Elimina recursivamente un directorio SIN borrar el superblock.
@@ -290,7 +421,7 @@ static int eliminar_directorio_sin_superblock(const char* path, t_log* logger) {
 // Crea toda la estructura del Storage con valores dados.
 // ------------------------------------------------------------
 static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size, int total_blocks) {
-    char ruta[PATH_MAX];
+    char ruta[PATH_MAX]; // se mantiene para componentes simples
 
     // Crear subdirectorios
     snprintf(ruta, sizeof(ruta), "%s/%s", base_path, DIR_PHYSICAL);
@@ -331,15 +462,20 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
     // Crear bloques físicos
     snprintf(ruta, sizeof(ruta), "%s/%s", base_path, DIR_PHYSICAL);
     for (int i = 0; i < total_blocks; i++) {
-        char block_path[PATH_MAX];
-        snprintf(block_path, sizeof(block_path), "%s/block%04d.dat", ruta, i);
+        char* block_path = NULL;
+        if (asprintf(&block_path, "%s/block%04d.dat", ruta, i) < 0 || !block_path) {
+            log_error(logger, "Error armando ruta de bloque fisico %d", i);
+            return -1;
+        }
         int fd = open(block_path, O_CREAT | O_RDWR | O_TRUNC, 0666);
         if (fd == -1) {
             log_error(logger, "Error creando bloque '%s': %s", block_path, strerror(errno));
+            free(block_path);
             return -1;
         }
         ftruncate(fd, block_size);
         close(fd);
+        free(block_path);
     }
     log_trace(logger, "Bloques físicos inicializados (%d bloques de %d bytes)", total_blocks, block_size);
 
@@ -375,28 +511,39 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
     log_trace(logger, "Bitmap actualizado: bloque 0 ocupado");
 
     // 3. Crear estructura de directorios lógica
-    char ruta_initial[PATH_MAX], ruta_base[PATH_MAX], ruta_logical[PATH_MAX];
-    snprintf(ruta_initial, sizeof(ruta_initial), "%s/%s/%s", base_path, DIR_FILES, "initial_file");
-    snprintf(ruta_base, sizeof(ruta_base), "%s/%s", ruta_initial, "BASE");
-    snprintf(ruta_logical, sizeof(ruta_logical), "%s/%s", ruta_base, "logical_blocks");
+    char *ruta_initial=NULL, *ruta_base=NULL, *ruta_logical=NULL;
+    if (asprintf(&ruta_initial, "%s/%s/%s", base_path, DIR_FILES, "initial_file") < 0) ruta_initial=NULL;
+    if (ruta_initial && asprintf(&ruta_base, "%s/%s", ruta_initial, "BASE") < 0) ruta_base=NULL;
+    if (ruta_base && asprintf(&ruta_logical, "%s/%s", ruta_base, "logical_blocks") < 0) ruta_logical=NULL;
+    if (!ruta_initial || !ruta_base || !ruta_logical) {
+        free(ruta_initial); free(ruta_base); free(ruta_logical);
+        log_error(logger, "Fallo alloc rutas iniciales");
+        return -1;
+    }
     mkdir(ruta_initial, 0777);
     mkdir(ruta_base, 0777);
     mkdir(ruta_logical, 0777);
     log_trace(logger, "Estructura lógica creada para initial_file:BASE");
 
     // 4. Crear hard link bloque físico -> bloque lógico
-    char ruta_logico0[PATH_MAX];
-    snprintf(ruta_logico0, sizeof(ruta_logico0), "%s/000000.dat", ruta_logical);
+    char* ruta_logico0 = NULL;
+    if (asprintf(&ruta_logico0, "%s/000000.dat", ruta_logical) < 0) ruta_logico0=NULL;
+    if (!ruta_logico0) {
+        log_error(logger, "Fallo alloc ruta_logico0");
+        free(ruta_initial); free(ruta_base); free(ruta_logical);
+        return -1;
+    }
     if (link(ruta_bloque0, ruta_logico0) == -1) {
         log_error(logger, "Error creando hard link: %s", strerror(errno));
+        free(ruta_initial); free(ruta_base); free(ruta_logical); free(ruta_logico0);
         return -1;
     }
     log_trace(logger, "Hard link creado: %s -> %s", ruta_logico0, ruta_bloque0);
 
     // 5. Crear metadata.config
-    char ruta_metadata[PATH_MAX];
-    snprintf(ruta_metadata, sizeof(ruta_metadata), "%s/metadata.config", ruta_base);
-    FILE* metadata = fopen(ruta_metadata, "w");
+    char* ruta_metadata = NULL;
+    if (asprintf(&ruta_metadata, "%s/metadata.config", ruta_base) < 0) ruta_metadata=NULL;
+    FILE* metadata = ruta_metadata ? fopen(ruta_metadata, "w") : NULL;
     if (metadata) {
         fprintf(metadata, "BLOQUES=[0]\n");
         fprintf(metadata, "TAMANIO=%d\n", block_size);
@@ -422,6 +569,7 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
         }
         free(md5_hex); // liberar memoria
     }
+    free(ruta_initial); free(ruta_base); free(ruta_logical); free(ruta_logico0); free(ruta_metadata);
     return 0;
 }
 

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "storage_operations.h"
 #include "storage_functions.h"
 #include <sys/stat.h>
@@ -78,6 +79,8 @@ static int eliminar_directorio_recursivo(const char* path, t_log* logger) {
 
 int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_lock_fs();
+    // aplicar retardo de operación global según consigna
+    usleep(retardo_operacion_global);
     
     // Deserializar: query_id, tipo (ya viene en op_code), file, tag
     int offset = 0;
@@ -88,12 +91,31 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     
     log_info(logger, "## Query %u - CREATE: %s:%s", query_id, file, tag);
     
+    // Comprobar existencia previa: no sobrescribir
+    char ruta_dest[PATH_MAX];
+    snprintf(ruta_dest, sizeof(ruta_dest), "%s/%s/%s/%s", punto_montaje_global, DIR_FILES, file, tag);
+    struct stat sttmp;
+    if (stat(ruta_dest, &sttmp) == 0) {
+        log_warning(logger, "## Query %u - CREATE falla: destino ya existe %s:%s", query_id, file, tag);
+        storage_unlock_fs();
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+
     // Crear estructura de directorios: files/<file>/<tag>/logical_blocks/
-    char ruta_file[PATH_MAX], ruta_tag[PATH_MAX], ruta_logical[PATH_MAX];
-    snprintf(ruta_file, sizeof(ruta_file), "%s/%s/%s", punto_montaje_global, DIR_FILES, file);
-    snprintf(ruta_tag, sizeof(ruta_tag), "%s/%s", ruta_file, tag);
-    snprintf(ruta_logical, sizeof(ruta_logical), "%s/logical_blocks", ruta_tag);
-    
+    char *ruta_file=NULL, *ruta_tag=NULL, *ruta_logical=NULL;
+    if (asprintf(&ruta_file, "%s/%s/%s", punto_montaje_global, DIR_FILES, file) < 0) ruta_file=NULL;
+    if (ruta_file && asprintf(&ruta_tag, "%s/%s", ruta_file, tag) < 0) ruta_tag=NULL;
+    if (ruta_tag && asprintf(&ruta_logical, "%s/logical_blocks", ruta_tag) < 0) ruta_logical=NULL;
+    if (!ruta_file || !ruta_tag || !ruta_logical) {
+        log_error(logger, "## Query %u - Falla alloc rutas CREATE", query_id);
+        free(ruta_file); free(ruta_tag); free(ruta_logical);
+        storage_unlock_fs();
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
     mkdir(ruta_file, 0777);
     mkdir(ruta_tag, 0777);
     mkdir(ruta_logical, 0777);
@@ -103,6 +125,7 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     meta.bloques = NULL;
     meta.cantidad_bloques = 0;
     meta.tamanio = 0;
+    meta.estado = strdup("WORK_IN_PROGRESS");
     
     if (metadata_escribir(punto_montaje_global, file, tag, &meta, logger) == -1) {
         log_error(logger, "## Query %u - Error escribiendo metadata para %s:%s", query_id, file, tag);
@@ -110,6 +133,7 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
         enviar_tipo_cliente(logger, socket_cliente, INVALID);
         free(file);
         free(tag);
+        free(meta.estado);
         return -1;
     }
     
@@ -120,11 +144,14 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     
     free(file);
     free(tag);
+    free(meta.estado);
+    free(ruta_file); free(ruta_tag); free(ruta_logical);
     return 0;
 }
 
 int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_lock_fs();
+    usleep(retardo_operacion_global);
     
     // Deserializar: query_id, tipo, file, tag, tamanio_nuevo
     int offset = 0;
@@ -148,85 +175,68 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
         return -1;
     }
     
+    // Rechazar si ya fue COMMITED (no se debe truncar)
+    if (meta->estado && strcmp(meta->estado, "COMMITED") == 0) {
+        log_error(logger, "## Query %u - TRUNCATE rechazado, estado=COMMITED %s:%s", query_id, file, tag);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+
     // Calcular cantidad de bloques necesarios
     int bloques_necesarios = (tamanio_nuevo + block_size - 1) / block_size;
     int bloques_actuales = meta->cantidad_bloques;
     
     if (bloques_necesarios > bloques_actuales) {
-        // Necesitamos expandir: asignar nuevos bloques
-        int* nuevos_bloques = calloc(bloques_necesarios, sizeof(int));
-        if (meta->bloques) {
-            memcpy(nuevos_bloques, meta->bloques, bloques_actuales * sizeof(int));
-            free(meta->bloques);
-        }
-        
-        storage_lock_bitmap();
-        for (int i = bloques_actuales; i < bloques_necesarios; i++) {
-            int bloque_nuevo = bitmap_find_first_free();
-            if (bloque_nuevo == -1) {
-                log_error(logger, "## Query %u - No hay bloques libres para expansión", query_id);
-                storage_unlock_bitmap();
-                storage_unlock_fs();
-                metadata_destruir(meta);
-                free(nuevos_bloques);
-                enviar_tipo_cliente(logger, socket_cliente, INVALID);
-                free(file);
-                free(tag);
-                return -1;
+        // Expansión reutilizando bloque físico 0 para bloques nuevos (dedupe de ceros)
+        int* nuevos = calloc(bloques_necesarios, sizeof(int));
+        if (meta->bloques) memcpy(nuevos, meta->bloques, bloques_actuales * sizeof(int));
+        free(meta->bloques);
+        meta->bloques = nuevos;
+        for (int i=bloques_actuales;i<bloques_necesarios;i++) {
+            meta->bloques[i] = 0; // mapear al bloque físico 0
+            char ruta_logico[PATH_MAX];
+            ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, i);
+            unlink(ruta_logico); // por si existía
+            char ruta_fisico[PATH_MAX];
+            ruta_bloque_fisico(ruta_fisico, sizeof(ruta_fisico), punto_montaje_global, 0);
+            if (link(ruta_fisico, ruta_logico)==-1) {
+                log_warning(logger, "##%u - No se pudo crear hard link expansion bloque %d: %s", query_id, i, strerror(errno));
+            } else {
+                log_info(logger, "##%u - %s:%s Hard link expansión bloque lógico %d -> físico 0", query_id, file, tag, i);
             }
-            bitmap_set_bit(bloque_nuevo);
-            nuevos_bloques[i] = bloque_nuevo;
-            
-            // Inicializar el nuevo bloque en ceros
-            char ruta_bloque[PATH_MAX];
-            snprintf(ruta_bloque, sizeof(ruta_bloque), 
-                     "%s/%sblock%04d.dat", punto_montaje_global, DIR_PHYSICAL, bloque_nuevo);
-            int fd = open(ruta_bloque, O_WRONLY);
-            if (fd != -1) {
-                char* zeros = calloc(block_size, 1);
-                write(fd, zeros, block_size);
-                free(zeros);
-                close(fd);
-            }
-            
-            // Crear hardlink
-            char ruta_logical[PATH_MAX], ruta_logico[PATH_MAX];
-            snprintf(ruta_logical, sizeof(ruta_logical), "%s/%s/%s/%s/logical_blocks", 
-                     punto_montaje_global, DIR_FILES, file, tag);
-            snprintf(ruta_logico, sizeof(ruta_logico), "%s/%06d.dat", ruta_logical, i);
-            link(ruta_bloque, ruta_logico);
-            
-            log_info(logger, "##%u - Bloque Físico Reservado - Número de Bloque: %d", 
-                      query_id, bloque_nuevo);
         }
-        storage_unlock_bitmap();
-        
-        meta->bloques = nuevos_bloques;
         meta->cantidad_bloques = bloques_necesarios;
-        
     } else if (bloques_necesarios < bloques_actuales) {
-        // Necesitamos reducir: liberar bloques sobrantes
-        storage_lock_bitmap();
-        for (int i = bloques_necesarios; i < bloques_actuales; i++) {
-            if (meta->bloques[i] != -1) {
-                bitmap_clear_bit(meta->bloques[i]);
-                log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", 
-                          query_id, meta->bloques[i]);
+        // Reducción segura: unlink lógico y liberar físico solo si última referencia
+        for (int i=bloques_necesarios;i<bloques_actuales;i++) {
+            int bf = meta->bloques[i];
+            if (bf == -1) continue;
+            char ruta_logico[PATH_MAX];
+            ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, i);
+            unlink(ruta_logico);
+            log_info(logger, "##%u - %s:%s Se eliminó hard link reducción bloque lógico %d -> físico %d", query_id, file, tag, i, bf);
+            int nlink = physical_block_nlink(punto_montaje_global, bf, logger);
+            if (nlink == 1) { // solo queda el archivo físico
+                storage_lock_bitmap();
+                bitmap_clear_bit(bf);
+                storage_unlock_bitmap();
+                storage_lock_hash();
+                hash_index_remove(punto_montaje_global, bf, logger);
+                storage_unlock_hash();
+                log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bf);
             }
         }
-        storage_unlock_bitmap();
-        
-        // Reducir el array
-        if (bloques_necesarios > 0) {
-            int* nuevos_bloques = malloc(bloques_necesarios * sizeof(int));
-            memcpy(nuevos_bloques, meta->bloques, bloques_necesarios * sizeof(int));
-            free(meta->bloques);
-            meta->bloques = nuevos_bloques;
+        // Reducir array
+        if (bloques_necesarios == 0) {
+            free(meta->bloques); meta->bloques=NULL; meta->cantidad_bloques=0;
         } else {
-            free(meta->bloques);
-            meta->bloques = NULL;
+            int* nuevo = malloc(sizeof(int)*bloques_necesarios);
+            memcpy(nuevo, meta->bloques, sizeof(int)*bloques_necesarios);
+            free(meta->bloques); meta->bloques = nuevo; meta->cantidad_bloques = bloques_necesarios;
         }
-        meta->cantidad_bloques = bloques_necesarios;
     }
     
     // Actualizar tamaño
@@ -250,6 +260,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
 
 int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_lock_fs();
+    usleep(retardo_operacion_global);
     
     // Deserializar: query_id, tipo, file, tag, direccion_base, contenido
     int offset = 0;
@@ -288,174 +299,118 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
         free(contenido);
         return -1;
     }
-    
-    // Calcular MD5 del contenido para deduplicación
-    storage_lock_hash();
-    char* md5_contenido = calcular_md5_contenido(contenido, tamanio_contenido);
-    int bloque_existente = -1;
-    if (md5_contenido) {
-        bloque_existente = buscar_bloque_por_md5(punto_montaje_global, md5_contenido, logger);
+
+    // Validar estado (no permitir escritura si COMMITED)
+    if (meta->estado && strcmp(meta->estado, "COMMITED") == 0) {
+        log_error(logger, "## Query %u - WRITE rechazado, estado=COMMITED %s:%s", query_id, file, tag);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag); free(contenido);
+        return -1;
     }
+
+    // No permitir expansión automática: direccion_base debe existir
+    if (direccion_base >= meta->cantidad_bloques) {
+        log_error(logger, "## Query %u - WRITE fuera de rango (bloque %u, cantidad_bloques=%d) %s:%s", query_id, direccion_base, meta->cantidad_bloques, file, tag);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag); free(contenido);
+        return -1;
+    }
+
+    // Preparar buffer de block_size para MD5 full-block (rellenar con '0' si contenido < block_size)
+    void* buffer_block = calloc(block_size, 1);
+    size_t copy_bytes = (tamanio_contenido > (uint32_t)block_size) ? block_size : tamanio_contenido;
+    memcpy(buffer_block, contenido, copy_bytes);
+    // Calcular MD5 full-block
+    storage_lock_hash();
+    char* md5_full = calcular_md5_buffer_completo(buffer_block, block_size);
+    int bloque_existente = (md5_full) ? buscar_bloque_por_md5(punto_montaje_global, md5_full, logger) : -1;
     storage_unlock_hash();
     
-    // Verificar si el bloque lógico ya existe o necesitamos crear/reusar uno
-    int bloque_fisico = -1;
-    int bloque_fisico_anterior = -1;
     
-    if (direccion_base < meta->cantidad_bloques && meta->bloques[direccion_base] != -1) {
-        // Ya existe un bloque asignado
-        bloque_fisico_anterior = meta->bloques[direccion_base];
-        
-        // Si encontramos deduplicación y es diferente al actual, reasignar
-        if (bloque_existente != -1 && bloque_existente != bloque_fisico_anterior) {
-            bloque_fisico = bloque_existente;
-            
-            // Liberar el bloque anterior si no es compartido por otros bloques lógicos
-            bool bloque_anterior_usado = false;
-            for (int i = 0; i < meta->cantidad_bloques; i++) {
-                if (i != direccion_base && meta->bloques[i] == bloque_fisico_anterior) {
-                    bloque_anterior_usado = true;
-                    break;
-                }
-            }
-            if (!bloque_anterior_usado) {
-                storage_lock_bitmap();
-                bitmap_clear_bit(bloque_fisico_anterior);
-                storage_unlock_bitmap();
-                log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", 
-                         query_id, bloque_fisico_anterior);
-            }
-            
-            meta->bloques[direccion_base] = bloque_fisico;
-            
-            log_info(logger, "##%u - %s:%s Bloque Lógico %u se reasigna de %d a %d", 
-                     query_id, file, tag, direccion_base, bloque_fisico_anterior, bloque_fisico);
-        } else {
-            // Usar el bloque físico actual
-            bloque_fisico = bloque_fisico_anterior;
+    int bloque_fisico_anterior = meta->bloques[direccion_base];
+    int bloque_fisico = bloque_fisico_anterior;
+
+    // Dedupe: si existe otro bloque físico con mismo MD5 y es distinto, reusar
+    if (bloque_existente != -1 && bloque_existente != bloque_fisico_anterior) {
+        bloque_fisico = bloque_existente;
+        meta->bloques[direccion_base] = bloque_fisico;
+        log_info(logger, "##%u - %s:%s Bloque Lógico %u deduplicado: %d -> %d", query_id, file, tag, direccion_base, bloque_fisico_anterior, bloque_fisico);
+        // Liberar bloque anterior solo si nlink==1
+        int nlink_prev = physical_block_nlink(punto_montaje_global, bloque_fisico_anterior, logger);
+        if (nlink_prev == 2) { // uno lógico + uno físico antes de quitar el lógico
+            // Tras unlink posterior se liberará; aquí no hacemos nada todavía
         }
-    } else {
-        // No existe bloque asignado, necesitamos asignar uno
-        if (bloque_existente != -1) {
-            // Reusar bloque existente con mismo MD5 (deduplicación)
-            bloque_fisico = bloque_existente;
-            log_trace(logger, "## Query %u - Reusando bloque físico %d por deduplicación MD5", 
-                      query_id, bloque_fisico);
-        } else {
-            // Asignar un nuevo bloque físico
+    } else if (bloque_existente == -1) {
+        // Ver si necesitamos COW (si el bloque actual tiene múltiples referencias)
+        int nlink_actual = physical_block_nlink(punto_montaje_global, bloque_fisico_anterior, logger);
+        if (nlink_actual > 2) { // más de un hard link lógico + el físico
+            // Reservar nuevo bloque físico
             storage_lock_bitmap();
-            bloque_fisico = bitmap_find_first_free();
-            if (bloque_fisico == -1) {
-                log_error(logger, "## Query %u - No hay bloques libres disponibles", query_id);
+            int nuevo_bloque = bitmap_find_first_free();
+            if (nuevo_bloque == -1) {
                 storage_unlock_bitmap();
+                log_error(logger, "## Query %u - No hay bloques libres (COW)", query_id);
                 storage_unlock_fs();
                 metadata_destruir(meta);
                 enviar_tipo_cliente(logger, socket_cliente, INVALID);
-                free(file);
-                free(tag);
-                free(contenido);
-                if (md5_contenido) free(md5_contenido);
+                free(file); free(tag); free(contenido); free(buffer_block); if (md5_full) free(md5_full);
                 return -1;
             }
-            bitmap_set_bit(bloque_fisico);
+            bitmap_set_bit(nuevo_bloque);
             storage_unlock_bitmap();
-            
-            log_info(logger, "##%u - Bloque Físico Reservado - Número de Bloque: %d", 
-                      query_id, bloque_fisico);
+            bloque_fisico = nuevo_bloque;
+            meta->bloques[direccion_base] = nuevo_bloque;
+            log_info(logger, "##%u - Bloque Físico Reservado (COW) - Número de Bloque: %d", query_id, nuevo_bloque);
         }
-        
-        // Expandir el array de bloques en metadata si es necesario
-        if (direccion_base >= meta->cantidad_bloques) {
-            int nuevo_tam = direccion_base + 1;
-            int* nuevos_bloques = calloc(nuevo_tam, sizeof(int));
-            if (meta->bloques) {
-                memcpy(nuevos_bloques, meta->bloques, meta->cantidad_bloques * sizeof(int));
-                free(meta->bloques);
-            }
-            // Llenar los huecos intermedios con -1 (sin asignar)
-            for (int i = meta->cantidad_bloques; i < nuevo_tam; i++) {
-                nuevos_bloques[i] = -1;
-            }
-            meta->bloques = nuevos_bloques;
-            meta->cantidad_bloques = nuevo_tam;
-        }
-        
-        meta->bloques[direccion_base] = bloque_fisico;
     }
     
-    // Escribir contenido en el bloque físico (solo si no estamos reusando por deduplicación)
-    char ruta_bloque_fisico[PATH_MAX];
-    snprintf(ruta_bloque_fisico, sizeof(ruta_bloque_fisico), 
-             "%s/%sblock%04d.dat", punto_montaje_global, DIR_PHYSICAL, bloque_fisico);
-    
-    // Solo escribir si es un bloque nuevo (no deduplicado)
-    if (bloque_existente == -1 || bloque_existente != bloque_fisico) {
+    // Escribir si no deduplicamos (bloque_existente == -1) y (o hicimos COW)
+    if (bloque_existente == -1 || bloque_fisico != bloque_fisico_anterior) {
+        char ruta_bloque_fisico[PATH_MAX];
+        ruta_bloque_fisico[0]='\0';
+        ruta_bloque_fisico[0]='\0';
+        ruta_bloque_fisico[0]='\0';
+        snprintf(ruta_bloque_fisico, sizeof(ruta_bloque_fisico), "%s/%sblock%04d.dat", punto_montaje_global, DIR_PHYSICAL, bloque_fisico);
         int fd = open(ruta_bloque_fisico, O_WRONLY);
         if (fd == -1) {
-            log_error(logger, "## Query %u - Error abriendo bloque físico %d: %s", 
-                      query_id, bloque_fisico, strerror(errno));
+            log_error(logger, "## Query %u - Error abriendo bloque físico %d: %s", query_id, bloque_fisico, strerror(errno));
             storage_unlock_fs();
             metadata_destruir(meta);
             enviar_tipo_cliente(logger, socket_cliente, INVALID);
-            free(file);
-            free(tag);
-            free(contenido);
-            if (md5_contenido) free(md5_contenido);
+            free(file); free(tag); free(contenido); free(buffer_block); if (md5_full) free(md5_full);
             return -1;
         }
-        
-        // Aplicar retardo de operación de escritura
         usleep(retardo_operacion_global);
-        
-        // Aplicar retardo de acceso a bloque
         usleep(retardo_acceso_bloque_global);
-        
-        // Escribir hasta block_size bytes (truncar si es necesario)
-        size_t bytes_a_escribir = (tamanio_contenido > block_size) ? block_size : tamanio_contenido;
-        write(fd, contenido, bytes_a_escribir);
+        write(fd, buffer_block, block_size); // escribir bloque completo
         close(fd);
-    }
-    
-    // Crear/actualizar hardlink lógico
-    char ruta_logical[PATH_MAX], ruta_logico[PATH_MAX];
-    snprintf(ruta_logical, sizeof(ruta_logical), "%s/%s/%s/%s/logical_blocks", 
-             punto_montaje_global, DIR_FILES, file, tag);
-    snprintf(ruta_logico, sizeof(ruta_logico), "%s/%06u.dat", ruta_logical, direccion_base);
-    
-    // Si ya existe el link, eliminarlo primero
-    unlink(ruta_logico);
-    if (link(ruta_bloque_fisico, ruta_logico) == -1) {
-        log_warning(logger, "## Query %u - No se pudo crear hardlink lógico: %s", query_id, strerror(errno));
-    } else {
-        log_info(logger, "##%u - %s:%s Se agregó el hard link del bloque lógico %u al bloque físico %d", 
-                 query_id, file, tag, direccion_base, bloque_fisico);
-    }
-    
-    // Actualizar tamaño en metadata (si crece)
-    int nuevo_tamanio = (direccion_base + 1) * block_size;
-    if (nuevo_tamanio > meta->tamanio) {
-        meta->tamanio = nuevo_tamanio;
-    }
-    
-    // Guardar metadata actualizada
-    metadata_escribir(punto_montaje_global, file, tag, meta, logger);
-    
-    // Registrar MD5 en hash index solo si es un bloque nuevo (no deduplicado)
-    if (bloque_existente == -1) {
+        // Actualizar hash index para este bloque físico
         storage_lock_hash();
-        if (md5_contenido) {
-            char ruta_hash[PATH_MAX];
-            snprintf(ruta_hash, sizeof(ruta_hash), "%s/%s", punto_montaje_global, HASH_INDEX_FILE);
-            FILE* hash_file = fopen(ruta_hash, "a");
-            if (hash_file) {
-                fprintf(hash_file, "%d=%s\n", bloque_fisico, md5_contenido);
-                fclose(hash_file);
-            }
-        }
+        if (md5_full) hash_index_set(punto_montaje_global, bloque_fisico, md5_full, logger);
         storage_unlock_hash();
     }
     
-    if (md5_contenido) free(md5_contenido);
+    // Actualizar hard link lógico
+    char ruta_logico[PATH_MAX];
+    ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, direccion_base);
+    unlink(ruta_logico); // reemplazar
+    char ruta_bfisico[PATH_MAX];
+    ruta_bloque_fisico(ruta_bfisico, sizeof(ruta_bfisico), punto_montaje_global, bloque_fisico);
+    if (link(ruta_bfisico, ruta_logico)==-1) {
+        log_warning(logger, "## Query %u - Hard link lógico fallo: %s", query_id, strerror(errno));
+    } else {
+        log_info(logger, "##%u - %s:%s Hard link actualizado bloque lógico %u -> físico %d", query_id, file, tag, direccion_base, bloque_fisico);
+    }
+    
+    // El tamaño no cambia (WRITE de bloque existente). Mantener meta->tamanio.
+    
+    // Guardar metadata actualizada
+    metadata_escribir(punto_montaje_global, file, tag, meta, logger);
+    if (md5_full) free(md5_full);
     
     log_info(logger, "##%u - Bloque Lógico Escrito %s:%s - Número de Bloque: %u", 
              query_id, file, tag, direccion_base);
@@ -467,11 +422,13 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
     free(file);
     free(tag);
     free(contenido);
+    free(buffer_block);
     return 0;
 }
 
 int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_lock_fs();
+    usleep(retardo_operacion_global);
     
     // Deserializar: query_id, tipo, file, tag, direccion_base, tamanio
     int offset = 0;
@@ -577,6 +534,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
 
 int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_lock_fs();
+    usleep(retardo_operacion_global);
     
     // Deserializar: query_id, tipo, file_origen, tag_origen, file_destino, tag_destino
     int offset = 0;
@@ -604,13 +562,33 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
         return -1;
     }
     
+    // Comprobar que destino no exista
+    char ruta_dest[PATH_MAX];
+    struct stat sttmp;
+    snprintf(ruta_dest, sizeof(ruta_dest), "%s/%s/%s/%s", punto_montaje_global, DIR_FILES, file_destino, tag_destino);
+    if (stat(ruta_dest, &sttmp) == 0) {
+        log_warning(logger, "## Query %u - TAG falla: destino ya existe %s:%s", query_id, file_destino, tag_destino);
+        storage_unlock_fs();
+        metadata_destruir(meta_origen);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
+        return -1;
+    }
+
     // Crear estructura de directorios destino
-    char ruta_file_dest[PATH_MAX], ruta_tag_dest[PATH_MAX], ruta_logical_dest[PATH_MAX];
-    snprintf(ruta_file_dest, sizeof(ruta_file_dest), "%s/%s/%s", 
-             punto_montaje_global, DIR_FILES, file_destino);
-    snprintf(ruta_tag_dest, sizeof(ruta_tag_dest), "%s/%s", ruta_file_dest, tag_destino);
-    snprintf(ruta_logical_dest, sizeof(ruta_logical_dest), "%s/logical_blocks", ruta_tag_dest);
-    
+    char *ruta_file_dest=NULL, *ruta_tag_dest=NULL, *ruta_logical_dest=NULL;
+    if (asprintf(&ruta_file_dest, "%s/%s/%s", punto_montaje_global, DIR_FILES, file_destino) < 0) ruta_file_dest=NULL;
+    if (ruta_file_dest && asprintf(&ruta_tag_dest, "%s/%s", ruta_file_dest, tag_destino) < 0) ruta_tag_dest=NULL;
+    if (ruta_tag_dest && asprintf(&ruta_logical_dest, "%s/logical_blocks", ruta_tag_dest) < 0) ruta_logical_dest=NULL;
+    if (!ruta_file_dest || !ruta_tag_dest || !ruta_logical_dest) {
+        log_error(logger, "## Query %u - Falla alloc rutas TAG", query_id);
+        free(ruta_file_dest); free(ruta_tag_dest); free(ruta_logical_dest);
+        storage_unlock_fs();
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        metadata_destruir(meta_origen);
+        free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
+        return -1;
+    }
     mkdir(ruta_file_dest, 0777);
     mkdir(ruta_tag_dest, 0777);
     mkdir(ruta_logical_dest, 0777);
@@ -619,6 +597,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     t_metadata meta_destino;
     meta_destino.cantidad_bloques = meta_origen->cantidad_bloques;
     meta_destino.tamanio = meta_origen->tamanio;
+    meta_destino.estado = strdup("WORK_IN_PROGRESS");
     if (meta_origen->cantidad_bloques > 0) {
         meta_destino.bloques = malloc(sizeof(int) * meta_origen->cantidad_bloques);
         memcpy(meta_destino.bloques, meta_origen->bloques, sizeof(int) * meta_origen->cantidad_bloques);
@@ -631,19 +610,22 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
         int bloque_fisico = meta_origen->bloques[i];
         if (bloque_fisico == -1) continue;
         
-        char ruta_bloque_fisico[PATH_MAX], ruta_logico_dest[PATH_MAX];
-        snprintf(ruta_bloque_fisico, sizeof(ruta_bloque_fisico), 
-                 "%s/%sblock%04d.dat", punto_montaje_global, DIR_PHYSICAL, bloque_fisico);
-        snprintf(ruta_logico_dest, sizeof(ruta_logico_dest), 
-                 "%s/%06d.dat", ruta_logical_dest, i);
-        
-        if (link(ruta_bloque_fisico, ruta_logico_dest) == -1) {
+        char ruta_bloque_fisico[PATH_MAX];
+        snprintf(ruta_bloque_fisico, sizeof(ruta_bloque_fisico), "%s/%sblock%04d.dat", punto_montaje_global, DIR_PHYSICAL, bloque_fisico);
+        char *ruta_logico_dest_final=NULL;
+        if (asprintf(&ruta_logico_dest_final, "%s/%06d.dat", ruta_logical_dest, i) < 0) ruta_logico_dest_final=NULL;
+        if (!ruta_logico_dest_final) {
+            log_warning(logger, "## Query %u - Falla alloc ruta logica dest bloque %d", query_id, i);
+            continue;
+        }
+        if (link(ruta_bloque_fisico, ruta_logico_dest_final) == -1) {
             log_warning(logger, "## Query %u - No se pudo crear hardlink para bloque %d: %s", 
                         query_id, i, strerror(errno));
         } else {
             log_info(logger, "##%u - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d", 
                      query_id, file_destino, tag_destino, i, bloque_fisico);
         }
+        free(ruta_logico_dest_final);
     }
     
     // Guardar metadata destino
@@ -655,25 +637,105 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_unlock_fs();
     metadata_destruir(meta_origen);
     if (meta_destino.bloques) free(meta_destino.bloques);
+    if (meta_destino.estado) free(meta_destino.estado);
     enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
     
     free(file_origen);
     free(tag_origen);
     free(file_destino);
     free(tag_destino);
+    free(ruta_file_dest); free(ruta_tag_dest); free(ruta_logical_dest);
     return 0;
 }
 
 int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete) {
-    // COMMIT en Storage no hace nada especial, el Worker ya hizo FLUSH previo
+    storage_lock_fs();
+    usleep(retardo_operacion_global);
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
     buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
-    
+
+    log_info(logger, "## Query %u - COMMIT: %s:%s", query_id, file, tag);
+
+    // Leer metadata
+    t_metadata* meta = metadata_leer(punto_montaje_global, file, tag, logger);
+    if (!meta) {
+        log_error(logger, "##%u - No se pudo leer metadata en COMMIT %s:%s", query_id, file, tag);
+        storage_unlock_fs();
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+
+    // Si ya está COMMITED, es idempotente: devolver OK
+    if (meta->estado && strcmp(meta->estado, "COMMITED") == 0) {
+        log_info(logger, "##%u - COMMIT ignorado, ya COMMITED %s:%s", query_id, file, tag);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        free(file); free(tag);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
+        return 0;
+    }
+
+    // Por cada bloque lógico, dedupe por MD5 full-block
+    for (int i=0;i<meta->cantidad_bloques;i++) {
+        int bf = meta->bloques[i];
+        if (bf < 0) continue;
+        char ruta_bfisico[PATH_MAX];
+        ruta_bloque_fisico(ruta_bfisico, sizeof(ruta_bfisico), punto_montaje_global, bf);
+        // Leer bloque completo
+        int fd = open(ruta_bfisico, O_RDONLY);
+        if (fd == -1) {
+            log_warning(logger, "##%u - No se pudo abrir bloque físico %d en COMMIT: %s", query_id, bf, strerror(errno));
+            continue;
+        }
+        void* buf = malloc(block_size);
+        ssize_t rd = read(fd, buf, block_size);
+        close(fd);
+        if (rd != block_size) { free(buf); continue; }
+        // MD5 full-block
+        storage_lock_hash();
+        char* md5 = calcular_md5_buffer_completo(buf, block_size);
+        int match = (md5) ? buscar_bloque_por_md5(punto_montaje_global, md5, logger) : -1;
+        storage_unlock_hash();
+        if (md5 && match != -1 && match != bf) {
+            // Re-linkear a bloque existente
+            char ruta_logico[PATH_MAX];
+            ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, i);
+            unlink(ruta_logico);
+            char ruta_match[PATH_MAX];
+            ruta_bloque_fisico(ruta_match, sizeof(ruta_match), punto_montaje_global, match);
+            if (link(ruta_match, ruta_logico)==0) {
+                meta->bloques[i] = match;
+                log_info(logger, "##%u - COMMIT dedupe bloque lógico %d: %d -> %d", query_id, i, bf, match);
+                int nlink_prev = physical_block_nlink(punto_montaje_global, bf, logger);
+                if (nlink_prev == 1) {
+                    storage_lock_bitmap(); bitmap_clear_bit(bf); storage_unlock_bitmap();
+                    storage_lock_hash(); hash_index_remove(punto_montaje_global, bf, logger); storage_unlock_hash();
+                    log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bf);
+                }
+            }
+        } else if (md5) {
+            // Asegurar que el hash index tenga la entrada actualizada
+            storage_lock_hash();
+            hash_index_set(punto_montaje_global, bf, md5, logger);
+            storage_unlock_hash();
+        }
+        if (md5) free(md5);
+        free(buf);
+    }
+
+    // Setear estado a COMMITED
+    if (meta->estado) free(meta->estado);
+    meta->estado = strdup("COMMITED");
+    metadata_escribir(punto_montaje_global, file, tag, meta, logger);
+
     log_info(logger, "##%u - Commit de File:Tag %s:%s", query_id, file, tag);
-    
+
+    storage_unlock_fs();
+    metadata_destruir(meta);
     free(file);
     free(tag);
     enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
@@ -682,6 +744,7 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
 
 int storage_handle_flush(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // FLUSH se maneja con múltiples WRITEs desde Worker
+    usleep(retardo_operacion_global);
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
     buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
@@ -698,6 +761,7 @@ int storage_handle_flush(t_log* logger, int socket_cliente, t_paquete* paquete) 
 
 int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete) {
     storage_lock_fs();
+    usleep(retardo_operacion_global);
     
     // Deserializar: query_id, tipo, file, tag
     int offset = 0;
@@ -711,17 +775,24 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
     // Leer metadata para obtener bloques a liberar
     t_metadata* meta = metadata_leer(punto_montaje_global, file, tag, logger);
     if (meta) {
-        // Liberar bloques en el bitmap
-        storage_lock_bitmap();
-        for (int i = 0; i < meta->cantidad_bloques; i++) {
-            log_info(logger, "##%u - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d", 
-                     query_id, file, tag, i, meta->bloques[i]);
-            log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", 
-                     query_id, meta->bloques[i]);
-            bitmap_clear_bit(meta->bloques[i]);
+        for (int i=0;i<meta->cantidad_bloques;i++) {
+            int bf = meta->bloques[i];
+            if (bf == -1) continue;
+            char ruta_logico[PATH_MAX];
+            ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, i);
+            unlink(ruta_logico);
+            log_info(logger, "##%u - %s:%s Se eliminó hard link delete bloque lógico %d -> físico %d", query_id, file, tag, i, bf);
+            int nlink = physical_block_nlink(punto_montaje_global, bf, logger);
+            if (nlink == 1) { // último enlace físico
+                storage_lock_bitmap();
+                bitmap_clear_bit(bf);
+                storage_unlock_bitmap();
+                storage_lock_hash();
+                hash_index_remove(punto_montaje_global, bf, logger);
+                storage_unlock_hash();
+                log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bf);
+            }
         }
-        storage_unlock_bitmap();
-        
         metadata_destruir(meta);
     }
     
@@ -747,6 +818,7 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
 
 int storage_handle_end(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // END no requiere acción en Storage
+    usleep(retardo_operacion_global);
     log_info(logger, "## END recibido");
     enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
     return 0;
