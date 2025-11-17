@@ -91,6 +91,15 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     
     log_info(logger, "## Query %u - CREATE: %s:%s", query_id, file, tag);
     
+    // Validar nombres de file y tag
+    if (!validar_nombre(file, logger) || !validar_nombre(tag, logger)) {
+        log_error(logger, "## Query %u - CREATE rechazado: nombre inválido", query_id);
+        storage_unlock_fs();
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+    
     // Comprobar existencia previa: no sobrescribir
     char ruta_dest[PATH_MAX];
     snprintf(ruta_dest, sizeof(ruta_dest), "%s/%s/%s/%s", punto_montaje_global, DIR_FILES, file, tag);
@@ -192,6 +201,14 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
     if (bloques_necesarios > bloques_actuales) {
         // Expansión reutilizando bloque físico 0 para bloques nuevos (dedupe de ceros)
         int* nuevos = calloc(bloques_necesarios, sizeof(int));
+        if (!nuevos) {
+            log_error(logger, "## Query %u - Error alocando memoria para la expansión de bloques", query_id);
+            storage_unlock_fs();
+            metadata_destruir(meta);
+            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            free(file); free(tag);
+            return -1;
+        }
         if (meta->bloques) memcpy(nuevos, meta->bloques, bloques_actuales * sizeof(int));
         free(meta->bloques);
         meta->bloques = nuevos;
@@ -322,6 +339,14 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
 
     // Preparar buffer de block_size para MD5 full-block (rellenar con '0' si contenido < block_size)
     void* buffer_block = calloc(block_size, 1);
+    if (!buffer_block) {
+        log_error(logger, "## Query %u - Error alocando memoria para buffer_block", query_id);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag); free(contenido);
+        return -1;
+    }
     size_t copy_bytes = (tamanio_contenido > (uint32_t)block_size) ? block_size : tamanio_contenido;
     memcpy(buffer_block, contenido, copy_bytes);
     // Calcular MD5 full-block
@@ -370,6 +395,18 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
     
     // Escribir si no deduplicamos (bloque_existente == -1) y (o hicimos COW)
     if (bloque_existente == -1 || bloque_fisico != bloque_fisico_anterior) {
+        // Validar que el bloque físico sea válido
+        if (bloque_fisico < 0 || bloque_fisico >= total_blocks) {
+            log_error(logger, "## Query %u - Bloque físico inválido para escritura: %d (válidos: 0-%d)", 
+                      query_id, bloque_fisico, total_blocks - 1);
+            storage_unlock_fs();
+            metadata_destruir(meta);
+            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            free(file); free(tag); free(contenido); free(buffer_block); 
+            if (md5_full) free(md5_full);
+            return -1;
+        }
+        
         char ruta_bloque_fisico[PATH_MAX];
         ruta_bloque_fisico[0]='\0';
         ruta_bloque_fisico[0]='\0';
@@ -386,7 +423,18 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
         }
         usleep(retardo_operacion_global);
         usleep(retardo_acceso_bloque_global);
-        write(fd, buffer_block, block_size); // escribir bloque completo
+        ssize_t written = write(fd, buffer_block, block_size);
+        if (written != block_size) {
+            log_error(logger, "## Query %u - Escritura parcial del bloque: %zd/%d bytes", 
+                      query_id, written, block_size);
+            close(fd);
+            storage_unlock_fs();
+            metadata_destruir(meta);
+            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            free(file); free(tag); free(contenido); free(buffer_block); 
+            if (md5_full) free(md5_full);
+            return -1;
+        }
         close(fd);
         // Actualizar hash index para este bloque físico
         storage_lock_hash();
@@ -457,6 +505,17 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     
     int bloque_fisico = meta->bloques[direccion_base];
     
+    // Validar que el bloque físico sea válido
+    if (bloque_fisico < 0 || bloque_fisico >= total_blocks) {
+        log_error(logger, "## Query %u - Bloque físico inválido: %d (válidos: 0-%d)", 
+                  query_id, bloque_fisico, total_blocks - 1);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+    
     // Leer contenido del bloque físico
     char ruta_bloque[PATH_MAX];
     snprintf(ruta_bloque, sizeof(ruta_bloque), 
@@ -483,6 +542,15 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // Leer hasta block_size o tamanio solicitado
     size_t bytes_a_leer = (tamanio > block_size) ? block_size : tamanio;
     void* contenido = malloc(bytes_a_leer);
+    if (!contenido) {
+        log_error(logger, "## Query %u - Error alocando memoria para el contenido de lectura", query_id);
+        close(fd);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
     ssize_t leidos = read(fd, contenido, bytes_a_leer);
     close(fd);
     
@@ -512,7 +580,19 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     buffer_add_uint32(resp_buffer, &resp_offset, bytes_a_leer);
     
     // Agregar contenido binario
-    resp_buffer->stream = realloc(resp_buffer->stream, resp_offset + bytes_a_leer);
+    void* new_stream = realloc(resp_buffer->stream, resp_offset + bytes_a_leer);
+    if (!new_stream) {
+        log_error(logger, "## Query %u - Error en realloc del buffer de respuesta", query_id);
+        storage_unlock_fs();
+        metadata_destruir(meta);
+        free(contenido);
+        free(resp_buffer->stream);
+        free(resp_buffer);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+    resp_buffer->stream = new_stream;
     memcpy(resp_buffer->stream + resp_offset, contenido, bytes_a_leer);
     resp_offset += bytes_a_leer;
     resp_buffer->size = resp_offset;
@@ -669,7 +749,7 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
         return -1;
     }
 
-    // Si ya está COMMITED, es idempotente: devolver OK
+    // Si ya está COMMITED, devolver OK
     if (meta->estado && strcmp(meta->estado, "COMMITED") == 0) {
         log_info(logger, "##%u - COMMIT ignorado, ya COMMITED %s:%s", query_id, file, tag);
         storage_unlock_fs();
@@ -743,7 +823,7 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
 }
 
 int storage_handle_flush(t_log* logger, int socket_cliente, t_paquete* paquete) {
-    // FLUSH se maneja con múltiples WRITEs desde Worker
+    // FLUSH se ejecuta implícitamente previo a COMMIT o desalojo (Worker lo invoca)
     usleep(retardo_operacion_global);
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
@@ -751,7 +831,8 @@ int storage_handle_flush(t_log* logger, int socket_cliente, t_paquete* paquete) 
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     
-    log_info(logger, "##%u - Commit de File:Tag %s:%s", query_id, file, tag);
+    log_info(logger, "## %u - FLUSH: %s:%s", query_id, file, tag);
+    log_info(logger, "##%u - Flush de File:Tag %s:%s", query_id, file, tag);
     
     free(file);
     free(tag);

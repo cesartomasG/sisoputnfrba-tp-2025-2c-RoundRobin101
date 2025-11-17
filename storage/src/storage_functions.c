@@ -209,7 +209,8 @@ char* calcular_md5_bloque(const char* ruta_bloque, size_t block_size) {
     ssize_t leidos = read(fd, buffer, block_size);
     close(fd);
     if (leidos != (ssize_t)block_size) {
-        fprintf(stderr, "Lectura incompleta del bloque (esperaba %zu, leí %zd)\n", block_size, leidos);
+        fprintf(stderr, "Lectura incompleta del bloque en '%s' (esperaba %zu, leí %zd): %s\n", 
+                ruta_bloque, block_size, leidos, leidos < 0 ? strerror(errno) : "EOF");
         free(buffer);
         return NULL;
     }
@@ -376,6 +377,36 @@ void ruta_bloque_fisico(char* dest, size_t dest_len, const char* punto_montaje, 
 
 void ruta_bloque_logico(char* dest, size_t dest_len, const char* punto_montaje, const char* file, const char* tag, int bloque_logico) {
     snprintf(dest, dest_len, "%s/%s/%s/%s/logical_blocks/%06d.dat", punto_montaje, DIR_FILES, file, tag, bloque_logico);
+}
+
+// ------------------------------------------------------------
+// Validación de nombres de file/tag
+// ------------------------------------------------------------
+bool validar_nombre(const char* nombre, t_log* logger) {
+    if (!nombre || strlen(nombre) == 0) {
+        log_error(logger, "Nombre vacío o NULL");
+        return false;
+    }
+    
+    // Rechazar . y ..
+    if (strcmp(nombre, ".") == 0 || strcmp(nombre, "..") == 0) {
+        log_error(logger, "Nombre inválido: %s", nombre);
+        return false;
+    }
+    
+    // Rechazar nombres con /
+    if (strchr(nombre, '/') != NULL) {
+        log_error(logger, "Nombre contiene caracteres inválidos '/': %s", nombre);
+        return false;
+    }
+    
+    // Validar longitud máxima
+    if (strlen(nombre) > 255) {
+        log_error(logger, "Nombre demasiado largo: %zu caracteres (máx: 255)", strlen(nombre));
+        return false;
+    }
+    
+    return true;
 }
 
 
@@ -547,6 +578,7 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
     if (metadata) {
         fprintf(metadata, "BLOQUES=[0]\n");
         fprintf(metadata, "TAMANIO=%d\n", block_size);
+        fprintf(metadata, "ESTADO=COMMITED\n");
         fclose(metadata);
         log_trace(logger, "metadata.config creado");
     }

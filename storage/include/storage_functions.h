@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <stddef.h>
 #include <pthread.h>
+#include <stdbool.h>
 
 #define SUPERBLOCK_FILE      "superblock.config"
 #define BITMAP_FILE          "bitmap.bin"
@@ -71,5 +72,8 @@ char* calcular_md5_buffer_completo(const void* buffer, size_t block_size);
 // Paths helpers
 void ruta_bloque_fisico(char* dest, size_t dest_len, const char* punto_montaje, int bloque_fisico);
 void ruta_bloque_logico(char* dest, size_t dest_len, const char* punto_montaje, const char* file, const char* tag, int bloque_logico);
+
+// Validación de nombres
+bool validar_nombre(const char* nombre, t_log* logger);
 
 #endif /* STORAGE_FUNCTIONS_H_ */
