@@ -10,7 +10,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <commons/crypto.h>
+#include <commons/collections/dictionary.h>
+#include <commons/string.h>
 #include <sys/mman.h>
+
 // ============================================================
 // Globals del bitmap (simple cache en proceso Storage)
 // ============================================================
@@ -18,21 +21,49 @@ static void*  g_bitmap_ptr   = NULL;     // puntero mmapeado
 static size_t g_bitmap_bytes = 0;        // tamaño en bytes
 
 // Mutexes globales
-static pthread_mutex_t g_mutex_fs;      // operaciones generales del FS
 static pthread_mutex_t g_mutex_bitmap;  // acceso al bitmap
 static pthread_mutex_t g_mutex_hash;    // acceso al hash index
 
+// ============================================================
+// Sistema de locks granulares por File:Tag
+// ============================================================
+static pthread_mutex_t g_mutex_locks_table = PTHREAD_MUTEX_INITIALIZER;
+static t_dictionary* g_file_tag_locks = NULL;
+
+// Helper interno: liberar un lock entry completo
+static void _destroy_file_tag_lock(void* lock_entry_ptr) {
+    if (!lock_entry_ptr) return;
+    t_file_tag_lock* entry = (t_file_tag_lock*)lock_entry_ptr;
+    pthread_mutex_destroy(&entry->mutex);
+    free(entry->key);
+    free(entry);
+}
+
 // Init/destroy de sincronización
 void storage_sync_init(void) {
-    pthread_mutex_init(&g_mutex_fs, NULL);
     pthread_mutex_init(&g_mutex_bitmap, NULL);
     pthread_mutex_init(&g_mutex_hash, NULL);
+    
+    // Inicializar tabla de locks por File:Tag
+    pthread_mutex_lock(&g_mutex_locks_table);
+    if (!g_file_tag_locks) {
+        g_file_tag_locks = dictionary_create();
+    }
+    pthread_mutex_unlock(&g_mutex_locks_table);
 }
 
 void storage_sync_destroy(void) {
-    pthread_mutex_destroy(&g_mutex_fs);
     pthread_mutex_destroy(&g_mutex_bitmap);
     pthread_mutex_destroy(&g_mutex_hash);
+    
+    // Destruir tabla de locks
+    pthread_mutex_lock(&g_mutex_locks_table);
+    if (g_file_tag_locks) {
+        dictionary_destroy_and_destroy_elements(g_file_tag_locks, _destroy_file_tag_lock);
+        g_file_tag_locks = NULL;
+    }
+    pthread_mutex_unlock(&g_mutex_locks_table);
+    
     if (g_bitmap_ptr) {
         munmap(g_bitmap_ptr, g_bitmap_bytes);
         g_bitmap_ptr = NULL;
@@ -40,9 +71,85 @@ void storage_sync_destroy(void) {
     }
 }
 
-// Lock helpers
-void storage_lock_fs(void)     { pthread_mutex_lock(&g_mutex_fs); }
-void storage_unlock_fs(void)   { pthread_mutex_unlock(&g_mutex_fs); }
+// ============================================================
+// API de locks granulares por File:Tag
+// ============================================================
+
+/**
+ * @brief Adquiere un lock exclusivo para un File:Tag específico.
+ * 
+ * Crea el lock dinámicamente si no existe. Es thread-safe y permite
+ * que múltiples operaciones a diferentes File:Tag se ejecuten en paralelo.
+ * 
+ * @param file Nombre del archivo
+ * @param tag Nombre del tag
+ * @return pthread_mutex_t* Puntero al mutex adquirido (necesario para release)
+ */
+pthread_mutex_t* storage_acquire_file_tag_lock(const char* file, const char* tag) {
+    char* key = string_from_format("%s:%s", file, tag);
+    
+    pthread_mutex_lock(&g_mutex_locks_table);
+    
+    t_file_tag_lock* lock_entry = dictionary_get(g_file_tag_locks, key);
+    
+    if (!lock_entry) {
+        // Crear nuevo lock para este File:Tag
+        lock_entry = malloc(sizeof(t_file_tag_lock));
+        lock_entry->key = strdup(key);
+        pthread_mutex_init(&lock_entry->mutex, NULL);
+        lock_entry->ref_count = 0;
+        dictionary_put(g_file_tag_locks, key, lock_entry);
+    }
+    
+    lock_entry->ref_count++;
+    pthread_mutex_t* file_tag_mutex = &lock_entry->mutex;
+    
+    pthread_mutex_unlock(&g_mutex_locks_table);
+    
+    // Ahora adquirir el lock específico del File:Tag (fuera del lock de la tabla)
+    pthread_mutex_lock(file_tag_mutex);
+    
+    free(key);
+    return file_tag_mutex;
+}
+
+/**
+ * @brief Libera un lock de File:Tag previamente adquirido.
+ * 
+ * Decrementa el ref_count y destruye el lock si nadie más lo está usando.
+ * Debe llamarse con el mismo file/tag que se pasó a acquire.
+ * 
+ * @param file Nombre del archivo
+ * @param tag Nombre del tag
+ * @param mutex Puntero al mutex retornado por acquire
+ */
+void storage_release_file_tag_lock(const char* file, const char* tag, pthread_mutex_t* mutex) {
+    // Primero liberar el lock del File:Tag
+    pthread_mutex_unlock(mutex);
+    
+    char* key = string_from_format("%s:%s", file, tag);
+    
+    pthread_mutex_lock(&g_mutex_locks_table);
+    
+    t_file_tag_lock* lock_entry = dictionary_get(g_file_tag_locks, key);
+    if (lock_entry) {
+        lock_entry->ref_count--;
+        
+        // Cleanup: si nadie más usa este lock, destruirlo para liberar memoria
+        if (lock_entry->ref_count == 0) {
+            dictionary_remove(g_file_tag_locks, key);
+            _destroy_file_tag_lock(lock_entry);
+        }
+    }
+    
+    pthread_mutex_unlock(&g_mutex_locks_table);
+    free(key);
+}
+
+// ============================================================
+// Lock helpers globales (para bitmap, hash, etc)
+// ============================================================
+
 void storage_lock_bitmap(void) { pthread_mutex_lock(&g_mutex_bitmap); }
 void storage_unlock_bitmap(void){ pthread_mutex_unlock(&g_mutex_bitmap); }
 void storage_lock_hash(void)   { pthread_mutex_lock(&g_mutex_hash); }

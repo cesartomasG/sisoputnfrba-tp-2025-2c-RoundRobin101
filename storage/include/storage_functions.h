@@ -32,9 +32,18 @@ size_t storage_bitmap_bytes(void);
 void storage_sync_init(void);
 void storage_sync_destroy(void);
 
-// Locks granulares (usar según corresponda)
-void storage_lock_fs(void);
-void storage_unlock_fs(void);
+// Estructura para locks por File:Tag
+typedef struct {
+    char* key;              // "file:tag" (identificador único)
+    pthread_mutex_t mutex;  // mutex específico de este File:Tag
+    int ref_count;          // cantidad de threads esperando/usando este lock
+} t_file_tag_lock;
+
+// Locks granulares por File:Tag (API principal para handlers)
+pthread_mutex_t* storage_acquire_file_tag_lock(const char* file, const char* tag);
+void storage_release_file_tag_lock(const char* file, const char* tag, pthread_mutex_t* mutex);
+
+// Locks globales para recursos compartidos (usar según corresponda)
 void storage_lock_bitmap(void);
 void storage_unlock_bitmap(void);
 void storage_lock_hash(void);
