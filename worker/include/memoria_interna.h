@@ -71,14 +71,14 @@ typedef struct {
 // ==================== FUNCIONES PRINCIPALES DE MEMORIA ====================
 t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t tam_pagina, uint32_t retardo_memoria, t_algoritmo_reemplazo algoritmo_reemplazo, t_log* logger);
 void memoria_destruir(t_memoria_interna* memoria);
-void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio,uint32_t query_id);
-void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id);
+void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id, int fd_storage);
+void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id, int fd_storage);
 
 // ==================== FUNCIONES DE GESTION DE TABLAS Y PAGINAS ====================
 t_tabla_paginas* memoria_obtener_tabla(t_memoria_interna* memoria, t_file_tag* file_tag);
 t_tabla_paginas* memoria_crear_tabla(t_memoria_interna* memoria, t_file_tag* file_tag);
 t_pagina* memoria_obtener_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina);
-void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t numero_pagina, void* contenido, uint32_t query_id);
+void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t numero_pagina, void* contenido, uint32_t query_id, int fd_storage);
 uint32_t memoria_traducir_direccion(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_logica, uint32_t query_id);
 
 // ==================== FUNCIONES DE FILE:TAG ====================
@@ -95,5 +95,6 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
 void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t query_id);
 t_marco* memoria_obtener_marco_libre(t_memoria_interna* memoria);
 void memoria_aplicar_retardo(t_memoria_interna* memoria);
+void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id);
 
 #endif /* MEMORIA_INTERNA_H_ */

@@ -79,4 +79,7 @@ void ejecutar_end(t_contexto_query* ctx, t_instruccion* inst);
 // ==================== COMUNICACION CON MODULO MASTER ====================
 void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* tag, void* contenido, uint32_t tamanio, t_log* logger);
 
+// ==================== COMUNICACIÓN CON MÓDULO STORAGE ====================
+void enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido);
+
 #endif

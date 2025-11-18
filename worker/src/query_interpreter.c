@@ -220,9 +220,11 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
     return tamanio;
 }
 
-// ==================== ENVIO DE INSTRUCCIONES ====================
+// ==================== ENVIO DE INSTRUCCIONES AL STORAGE ====================
 
 void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
+    
+    log_info(logger, "Query %d: Enviando operación %s al Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     
     // Serializamos la instrucción
     t_buffer* buffer = serializar_instruccion(inst, query_id);
@@ -235,7 +237,7 @@ void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t que
     // Recibimos respuesta del Storage
     t_paquete* resp = recibir_paquete(logger, conexion_storage);
     if (!resp) {
-        log_error(logger, "## Query %d: No se recibió respuesta del Storage", query_id);
+        log_error(logger, "Query %d: Storage no respondió a operación %s para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
         return;
     }
 
@@ -244,6 +246,59 @@ void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t que
     else
         log_warning(logger, "## Query %d: Respuesta inesperada (op_code_t = %d)", query_id, resp->codigo_operacion);
 
+    eliminar_paquete(resp);
+}
+
+// ==================== ENVIO DE BLOQUE BINARIO AL STORAGE ====================
+
+void enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido) {
+    
+    log_info(logger, "Query %d: Escribiendo bloque %d de %s:%s en Storage (%u bytes)", query_id, numero_bloque, file, tag, tamanio);
+    
+    // Calcular tamaño del buffer
+    // query_id (4) + tipo (4) + num_bloque (4) + tamanio (4) = 16 bytes
+    // + file (4 + strlen + 1) + tag (4 + strlen + 1) + contenido (tamanio)
+    uint32_t buffer_size = sizeof(uint32_t) * 4 +                           // query_id, tipo, num_bloque, tamanio
+                          sizeof(uint32_t) + strlen(file) + 1 +              // file (length + string)
+                          sizeof(uint32_t) + strlen(tag) + 1 +               // tag (length + string)
+                          tamanio;                                            // contenido binario
+    
+    t_buffer* buffer = buffer_create(buffer_size);
+    int offset = 0;
+    
+    // Serializar campos básicos
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_uint32(buffer, &offset, WRITE);
+    buffer_add_string(buffer, &offset, file);
+    buffer_add_string(buffer, &offset, tag);
+    buffer_add_uint32(buffer, &offset, numero_bloque);  // Número de bloque lógico
+    buffer_add_uint32(buffer, &offset, tamanio);        // Tamaño del contenido
+    
+    // Agregar contenido binario (NO como string, con memcpy)
+    buffer->stream = realloc(buffer->stream, offset + tamanio);
+    memcpy(buffer->stream + offset, contenido, tamanio);
+    offset += tamanio;
+    buffer->size = offset;
+    
+    // Enviar paquete
+    t_paquete* paquete = crear_paquete(WRITE, buffer);
+    enviar_paquete(logger, paquete, fd_storage);
+    eliminar_paquete(paquete);
+    
+    // Recibir confirmación
+    t_paquete* resp = recibir_paquete(logger, fd_storage);
+    
+    if (!resp) {
+        log_error(logger, "Query %d: Storage no respondió al escribir bloque %d de %s:%s", query_id, numero_bloque, file, tag);
+        return;
+    }
+    
+    if (resp->codigo_operacion != OPERATION_OK) {
+        log_error(logger, "Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
+    } else {
+        log_info(logger, "Query %d: Bloque %d de %s:%s escrito exitosamente en Storage", query_id, numero_bloque, file, tag);
+    }
+    
     eliminar_paquete(resp);
 }
 
@@ -441,8 +496,7 @@ void ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
     
     // Escribir en memoria interna
     uint32_t tamanio = strlen(inst->contenido);
-    memoria_escribir(ctx->memoria, file_tag, inst->direccion_base, 
-                     inst->contenido, tamanio, ctx->query_id);
+    memoria_escribir(ctx->memoria, file_tag, inst->direccion_base, inst->contenido, tamanio, ctx->query_id, ctx->fd_storage);
     
     file_tag_destruir(file_tag);
 }
@@ -453,7 +507,7 @@ void ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
     
     // Leer de memoria interna
-    void* contenido = memoria_leer(ctx->memoria, file_tag, inst->direccion_base, inst->tamanio, ctx->query_id);
+    void* contenido = memoria_leer(ctx->memoria, file_tag, inst->direccion_base, inst->tamanio, ctx->query_id, ctx->fd_storage);
     
     // Enviar contenido leído al Master
     enviar_lectura_master(ctx->fd_master, ctx->query_id, inst->file_origen, inst->tag_origen, contenido, inst->tamanio, ctx->logger);
@@ -477,40 +531,46 @@ void ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
 
 void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     
+    log_trace(ctx->logger, "Query %d: Ejecutando FLUSH para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+    
     // Obtener tabla de páginas del File:Tag
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
     t_tabla_paginas* tabla = memoria_obtener_tabla(ctx->memoria, file_tag);
     
-    if (tabla != NULL) {
-        // Recorremos todas las páginas modificadas y las escribimos en Storage
-        for (int i = 0; i < list_size(tabla->paginas); i++) {
-            t_pagina* pagina = list_get(tabla->paginas, i);
+    if (tabla == NULL) {
+        log_warning(ctx->logger, "Query %d: No existe tabla de páginas para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+        file_tag_destruir(file_tag);
+        return;
+    }
+    
+    // Recorrer todas las páginas y escribir las modificadas en Storage
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_pagina* pagina = list_get(tabla->paginas, i);
+        
+        if (pagina->presente && pagina->modificada) {
+            // Obtener el contenido de la página desde el marco de memoria
+            uint32_t numero_marco = pagina->numero_marco;
+            void* contenido = ctx->memoria->marcos[numero_marco]->contenido;
             
-            if (pagina->presente && pagina->modificada) {
-                // Obtenemos el contenido de la página desde memoria
-                uint32_t numero_marco = pagina->numero_marco;
-                void* contenido = ctx->memoria->marcos[numero_marco]->contenido;
-                
-                // Creamos instrucción WRITE temporal para enviar el bloque
-                t_instruccion write_inst;
-                write_inst.tipo = WRITE;
-                write_inst.file_origen = inst->file_origen;
-                write_inst.tag_origen = inst->tag_origen;
-                write_inst.direccion_base = pagina->numero_pagina; // El número de bloque lógico
-                write_inst.tamanio = ctx->memoria->tam_pagina;
-                write_inst.contenido = contenido; // Apuntamos directamente al contenido
-                write_inst.file_destino = NULL;
-                write_inst.tag_destino = NULL;
-                
-                // Enviamos bloque al storage usando WRITE
-                enviar_instruccion_storage(ctx->logger, &write_inst, ctx->query_id, ctx->fd_storage);
-                
-                // Marcamos página como no modificada
-                pagina->modificada = false;
-                pagina->modificacion = 0;
-            }
+            log_debug(ctx->logger, "Query %d: Persistiendo bloque %d de %s:%s (marco %d)", ctx->query_id, pagina->numero_pagina, inst->file_origen, inst->tag_origen, numero_marco);
+            
+            // Enviar bloque al Storage usando la función específica
+            enviar_write_bloque_storage(ctx->logger, 
+                                       ctx->fd_storage, 
+                                       ctx->query_id,
+                                       inst->file_origen, 
+                                       inst->tag_origen,
+                                       pagina->numero_pagina,       // Número de bloque lógico
+                                       ctx->memoria->tam_pagina,    // Tamaño del bloque (128 bytes)
+                                       contenido);                  // Contenido binario
+            
+            // Marcar página como no modificada (ya está persistida)
+            pagina->modificada = false;
+            pagina->modificacion = 0;
         }
     }
+    
+    log_info(ctx->logger, "Query %d: FLUSH completado para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
     
     file_tag_destruir(file_tag);
 }

@@ -70,7 +70,7 @@ void memoria_destruir(t_memoria_interna* memoria) {
 
 // ===================== ESCRIBIR EN Y LEER DE MEMORIA ====================
 
-void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id) {
+void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id, int fd_storage) {
     
     pthread_mutex_lock(&memoria->mutex_memoria);
     
@@ -80,15 +80,23 @@ void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
         uint32_t direccion_fisica = memoria_traducir_direccion(memoria, file_tag, direccion_actual, query_id);
         
         if (direccion_fisica == UINT32_MAX) {
-            // Page fault - cargar página desde storage
+            // Page fault - solicitar bloque al Storage
             uint32_t numero_pagina = direccion_actual / memoria->tam_pagina;
             pthread_mutex_unlock(&memoria->mutex_memoria);
+
+            log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
-            // Aquí debería solicitar la página al storage
-            // Por ahora creamos una página vacía
-            void* pagina_vacia = calloc(1, memoria->tam_pagina);
-            memoria_cargar_pagina(memoria, file_tag, numero_pagina, pagina_vacia, query_id);
-            free(pagina_vacia);
+            // Solicitar bloque al Storage
+            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id);
+            
+            if (contenido_storage == NULL) {
+                log_error(memoria->logger, "Query %d: Error cargando bloque %d desde Storage", query_id, numero_pagina);
+                // Crear bloque vacío como fallback
+                contenido_storage = calloc(1, memoria->tam_pagina);
+            }
+            
+            memoria_cargar_pagina(memoria, file_tag, numero_pagina, contenido_storage, query_id, fd_storage);
+            free(contenido_storage);
             
             pthread_mutex_lock(&memoria->mutex_memoria);
             direccion_fisica = memoria_traducir_direccion(memoria, file_tag, direccion_actual, query_id);
@@ -119,7 +127,7 @@ void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
     pthread_mutex_unlock(&memoria->mutex_memoria);
 }
 
-void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id) {
+void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id, int fd_storage) {
     
     pthread_mutex_lock(&memoria->mutex_memoria);
     
@@ -131,13 +139,23 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
         uint32_t direccion_fisica = memoria_traducir_direccion(memoria, file_tag, direccion_actual, query_id);
         
         if (direccion_fisica == UINT32_MAX) {
-            // Page fault - cargar página desde storage
+            // Page fault - solicitar bloque al Storage
             uint32_t numero_pagina = direccion_actual / memoria->tam_pagina;
             pthread_mutex_unlock(&memoria->mutex_memoria);
             
-            void* pagina_vacia = calloc(1, memoria->tam_pagina);
-            memoria_cargar_pagina(memoria, file_tag, numero_pagina, pagina_vacia, query_id);
-            free(pagina_vacia);
+            log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",  query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
+            
+            // ✅ Solicitar bloque al Storage
+            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id);
+            
+            if (contenido_storage == NULL) {
+                log_error(memoria->logger, "Query %d: Error cargando bloque %d desde Storage", query_id, numero_pagina);
+                // Crear bloque vacío como fallback
+                contenido_storage = calloc(1, memoria->tam_pagina);
+            }
+            
+            memoria_cargar_pagina(memoria, file_tag, numero_pagina, contenido_storage, query_id, fd_storage);
+            free(contenido_storage);
             
             pthread_mutex_lock(&memoria->mutex_memoria);
             direccion_fisica = memoria_traducir_direccion(memoria, file_tag, direccion_actual, query_id);
@@ -193,7 +211,7 @@ t_pagina* memoria_obtener_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina)
     return NULL;
 }
 
-void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t numero_pagina, void* contenido, uint32_t query_id) {
+void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t numero_pagina, void* contenido, uint32_t query_id, int fd_storage) {
     
     pthread_mutex_lock(&memoria->mutex_memoria);
     
@@ -444,4 +462,58 @@ t_marco* memoria_obtener_marco_libre(t_memoria_interna* memoria) {
 
 void memoria_aplicar_retardo(t_memoria_interna* memoria) {
     usleep(memoria->retardo_memoria * 1000);
+}
+
+void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id) {
+    
+    log_info(logger, "Query %d: Solicitando bloque %d de %s:%s al Storage", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+    
+    // Calcular tamaño del buffer
+    uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(file_tag->tag) + 1; // query_id, tipo, num_pag, tamanio
+    
+    t_buffer* buffer = buffer_create(buffer_size);
+    int offset = 0;
+    
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_uint32(buffer, &offset, READ);
+    buffer_add_string(buffer, &offset, file_tag->nombre_file);
+    buffer_add_string(buffer, &offset, file_tag->tag);
+    buffer_add_uint32(buffer, &offset, numero_pagina);  // Número de bloque lógico
+    buffer_add_uint32(buffer, &offset, tam_pagina);     // Tamaño completo del bloque
+    
+    t_paquete* paquete = crear_paquete(READ, buffer);
+    enviar_paquete(logger, paquete, fd_storage);
+    eliminar_paquete(paquete);
+    
+    // Recibir READ_RESPONSE del Storage
+    t_paquete* respuesta = recibir_paquete(logger, fd_storage);
+    if (respuesta == NULL) {
+        log_error(logger, "Query %d: Storage no respondió al solicitar bloque %d de %s:%s", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        return NULL;
+    }
+    
+    if (respuesta->codigo_operacion != READ_RESPONSE) {
+        log_error(logger, "Query %d: Storage devolvió error (op_code=%d) al leer bloque %d de %s:%s", query_id, respuesta->codigo_operacion, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        eliminar_paquete(respuesta);
+        return NULL;
+    }
+    
+    // Deserializar respuesta: query_id, file, tag, tamanio, contenido
+    int resp_offset = 0;
+    uint32_t resp_query_id = buffer_read_uint32(respuesta->buffer, &resp_offset);
+    char* resp_file = buffer_read_string(respuesta->buffer, &resp_offset);
+    char* resp_tag = buffer_read_string(respuesta->buffer, &resp_offset);
+    uint32_t resp_tamanio = buffer_read_uint32(respuesta->buffer, &resp_offset);
+    
+    // Copiar contenido binario
+    void* contenido = malloc(resp_tamanio);
+    memcpy(contenido, respuesta->buffer->stream + resp_offset, resp_tamanio);
+    
+    log_info(logger, "Query %d: Bloque %d de %s:%s recibido desde Storage (%u bytes)", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag, resp_tamanio);
+    
+    free(resp_file);
+    free(resp_tag);
+    eliminar_paquete(respuesta);
+    
+    return contenido;
 }
