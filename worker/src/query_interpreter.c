@@ -222,7 +222,7 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
 
 // ==================== ENVIO DE INSTRUCCIONES AL STORAGE ====================
 
-void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
+bool enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
     
     log_info(logger, "Query %d: Enviando operación %s al Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     
@@ -238,20 +238,24 @@ void enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t que
     t_paquete* resp = recibir_paquete(logger, conexion_storage);
     if (!resp) {
         log_error(logger, "Query %d: Storage no respondió a operación %s para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
-        return;
+        return false;
     }
 
-    if (resp->codigo_operacion == OPERATION_OK)
-        log_info(logger, "## Query %d: Instrucción realizada correctamente (%s)", query_id, operacion_to_string(inst->tipo));
-    else
-        log_warning(logger, "## Query %d: Respuesta inesperada (op_code_t = %d)", query_id, resp->codigo_operacion);
+    if (resp->codigo_operacion != OPERATION_OK) {
+        log_error(logger, "## Query %d: Storage devolvió ERROR (op_code = %d) en %s", query_id, resp->codigo_operacion, operacion_to_string(inst->tipo));
+        eliminar_paquete(resp);
+        return false;
+    }
 
+    log_info(logger, "## Query %d: Instrucción realizada correctamente (%s)", query_id, operacion_to_string(inst->tipo));
     eliminar_paquete(resp);
+    return true;
+
 }
 
 // ==================== ENVIO DE BLOQUE BINARIO AL STORAGE ====================
 
-void enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido) {
+bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido) {
     
     log_info(logger, "Query %d: Escribiendo bloque %d de %s:%s en Storage (%u bytes)", query_id, numero_bloque, file, tag, tamanio);
     
@@ -290,16 +294,18 @@ void enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_i
     
     if (!resp) {
         log_error(logger, "Query %d: Storage no respondió al escribir bloque %d de %s:%s", query_id, numero_bloque, file, tag);
-        return;
+        return false;
     }
     
     if (resp->codigo_operacion != OPERATION_OK) {
         log_error(logger, "Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
-    } else {
-        log_info(logger, "Query %d: Bloque %d de %s:%s escrito exitosamente en Storage", query_id, numero_bloque, file, tag);
+        eliminar_paquete(resp);
+        returne false;
     }
-    
+
+    log_info(logger, "Query %d: Bloque %d de %s:%s escrito exitosamente en Storage", query_id, numero_bloque, file, tag);
     eliminar_paquete(resp);
+    return true;
 }
 
 // ==================== DESTRUCCION DE INSTRUCCIONES ====================
@@ -390,38 +396,46 @@ void query_ejecutar(t_contexto_query* contexto) {
         log_info(contexto->logger, "## Query %d: FETCH - Program Counter: %d - %s", contexto->query_id, contexto->pc, operacion_to_string(inst->tipo));
         
         // Ejecutar instrucción según su tipo
+        bool exito = true;
         switch (inst->tipo) {
             case CREATE:
-                ejecutar_create(contexto, inst);
+                exito = ejecutar_create(contexto, inst);
                 break;
             case TRUNCATE:
-                ejecutar_truncate(contexto, inst);
+                exito = ejecutar_truncate(contexto, inst);
                 break;
             case WRITE:
-                ejecutar_write(contexto, inst);
+                exito = ejecutar_write(contexto, inst);
                 break;
             case READ:
-                ejecutar_read(contexto, inst);
+                exito = ejecutar_read(contexto, inst);
                 break;
             case TAG:
-                ejecutar_tag(contexto, inst);
+                exito = ejecutar_tag(contexto, inst);
                 break;
             case COMMIT:
-                ejecutar_commit(contexto, inst);
+                exito = ejecutar_commit(contexto, inst);
                 break;
             case FLUSH:
-                ejecutar_flush(contexto, inst);
+                exito = ejecutar_flush(contexto, inst);
                 break;
             case DELETE:
-                ejecutar_delete(contexto, inst);
+                exito = ejecutar_delete(contexto, inst);
                 break;
             case END:
-                ejecutar_end(contexto, inst);
+                exito = ejecutar_end(contexto, inst);
                 break;
             default:
                 log_error(contexto->logger, "Query %d: Instrucción inválida en PC = %d", contexto->query_id, contexto->pc);
                 contexto->finalizada = true;
+                exito = false;
                 break;
+        }
+
+        if (!exito) {
+            log_error(contexto->logger, "Query %d: Error - Abortando query", contexto->query_id);
+            contexto->finalizada = true;
+            break;
         }
         
         if (!contexto->finalizada && !contexto->desalojada) {
@@ -481,15 +495,15 @@ uint32_t query_desalojar(t_contexto_query* contexto) {
 
 // ==================== EJECUCIÓN DE INSTRUCCIONES ====================
 
-void ejecutar_create(t_contexto_query* ctx, t_instruccion* inst) {
-    enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+bool ejecutar_create(t_contexto_query* ctx, t_instruccion* inst) {
+    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 
-void ejecutar_truncate(t_contexto_query* ctx, t_instruccion* inst) {
-    enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+bool ejecutar_truncate(t_contexto_query* ctx, t_instruccion* inst) {
+    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 
-void ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
     
     // Crear File:Tag
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
@@ -499,9 +513,11 @@ void ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
     memoria_escribir(ctx->memoria, file_tag, inst->direccion_base, inst->contenido, tamanio, ctx->query_id, ctx->fd_storage);
     
     file_tag_destruir(file_tag);
+
+    return true;
 }
 
-void ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     
     // Crear File:Tag
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
@@ -514,22 +530,24 @@ void ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     
     free(contenido);
     file_tag_destruir(file_tag);
+
+    return true;
 }
 
-void ejecutar_tag(t_contexto_query* ctx, t_instruccion* inst) {
-    enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+bool ejecutar_tag(t_contexto_query* ctx, t_instruccion* inst) {
+    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 
-void ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
     
     // Primero ejecutamos FLUSH implícito
-    ejecutar_flush(ctx, inst);
+    if (!ejecutar_flush(ctx, inst)) return false;
     
     // Luego enviamos COMMIT al Storage
-    enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 
-void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     
     log_trace(ctx->logger, "Query %d: Ejecutando FLUSH para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
     
@@ -540,7 +558,7 @@ void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     if (tabla == NULL) {
         log_warning(ctx->logger, "Query %d: No existe tabla de páginas para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
         file_tag_destruir(file_tag);
-        return;
+        return true;
     }
     
     // Recorrer todas las páginas y escribir las modificadas en Storage
@@ -555,14 +573,10 @@ void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
             log_debug(ctx->logger, "Query %d: Persistiendo bloque %d de %s:%s (marco %d)", ctx->query_id, pagina->numero_pagina, inst->file_origen, inst->tag_origen, numero_marco);
             
             // Enviar bloque al Storage usando la función específica
-            enviar_write_bloque_storage(ctx->logger, 
-                                       ctx->fd_storage, 
-                                       ctx->query_id,
-                                       inst->file_origen, 
-                                       inst->tag_origen,
-                                       pagina->numero_pagina,       // Número de bloque lógico
-                                       ctx->memoria->tam_pagina,    // Tamaño del bloque (128 bytes)
-                                       contenido);                  // Contenido binario
+            if(!enviar_write_bloque_storage(ctx->logger, ctx->fd_storage, ctx->query_id, inst->file_origen, inst->tag_origen, pagina->numero_pagina, ctx->memoria->tam_pagina, contenido)) {
+                file_tag_destruir(file_tag);
+                return false;
+            }
             
             // Marcar página como no modificada (ya está persistida)
             pagina->modificada = false;
@@ -573,9 +587,10 @@ void ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     log_info(ctx->logger, "Query %d: FLUSH completado para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
     
     file_tag_destruir(file_tag);
+    return true;
 }
 
-void ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {
     
     // Liberar marcos de memoria asociados al File:Tag
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
@@ -583,10 +598,10 @@ void ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {
     file_tag_destruir(file_tag);
     
     // Enviar DELETE al storage
-    enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 
-void ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
     log_trace(ctx->logger, "Query %d: Ejecutando END", ctx->query_id);
     
     // Marcamos la query como finalizada
@@ -596,6 +611,8 @@ void ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
     send_valor_numerico(ctx->logger, ctx->fd_master, END, ctx->query_id);
     
     log_info(ctx->logger, "## Query %d: Finalizada exitosamente", ctx->query_id);
+
+    return true;
 }
 
 // ==================== COMUNICACIÓN CON MÓDULO MASTER ====================

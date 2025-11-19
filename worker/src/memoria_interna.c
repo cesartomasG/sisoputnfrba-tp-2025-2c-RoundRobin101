@@ -240,9 +240,9 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     if (marco == NULL) {
         // No hay marcos libres, ejecutar algoritmo de reemplazo
         if (memoria->algoritmo_reemplazo == LRU) {
-            numero_marco = memoria_reemplazar_lru(memoria, query_id);
+            numero_marco = memoria_reemplazar_lru(memoria, query_id, fd_storage);
         } else { // CLOCK-M
-            numero_marco = memoria_reemplazar_clock_m(memoria, query_id);
+            numero_marco = memoria_reemplazar_clock_m(memoria, query_id, fd_storage);
         }
         marco = memoria->marcos[numero_marco];
     } else {
@@ -262,10 +262,8 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     // Copiar contenido
     memcpy(marco->contenido, contenido, memoria->tam_pagina);
     
-    log_info(memoria->logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
-             query_id, numero_marco, numero_pagina, file_tag->nombre_file, file_tag->tag);
-    log_info(memoria->logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
-             query_id, file_tag->nombre_file, file_tag->tag, numero_pagina, numero_marco);
+    log_info(memoria->logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s", query_id, numero_marco, numero_pagina, file_tag->nombre_file, file_tag->tag);
+    log_info(memoria->logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d", query_id, file_tag->nombre_file, file_tag->tag, numero_pagina, numero_marco);
     
     pthread_mutex_unlock(&memoria->mutex_memoria);
 }
@@ -329,7 +327,7 @@ char* file_tag_to_string(t_file_tag* file_tag) {
 
 // ===================== ALGORITMOS DE REEMPLAZO ====================
 
-uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id) {
+uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage) {
     
     uint32_t marco_victima = 0;
     uint32_t menor_acceso = UINT32_MAX;
@@ -356,15 +354,14 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id) {
     
     // Si está modificada, debería escribirse en storage antes de liberar
     if (pagina_victima != NULL && pagina_victima->modificada) {
-        log_trace(memoria->logger, "Query %d: Página modificada, debería escribirse en Storage", query_id);
+        escribir_pagina_modificada_storage(memoria, marco, pagina_victima, query_id, fd_storage, memoria->logger);
     }
     
     // Liberar marco
     pagina_victima->presente = false;
     pagina_victima->numero_marco = 0;
     
-    log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
-             query_id, marco_victima, marco->file_tag->nombre_file, marco->file_tag->tag);
+    log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, marco_victima, marco->file_tag->nombre_file, marco->file_tag->tag);
     
     file_tag_destruir(marco->file_tag);
     marco->file_tag = NULL;
@@ -373,47 +370,173 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id) {
     return marco_victima;
 }
 
-uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id) {
+uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage) {
+    
     while (true) {
-        t_marco* marco = memoria->marcos[memoria->clock_puntero];
         
-        if (marco->ocupado) {
-            t_tabla_paginas* tabla = memoria_obtener_tabla(memoria, marco->file_tag);
-            if (tabla != NULL) {
-                t_pagina* pagina = memoria_obtener_pagina(tabla, marco->numero_pagina);
-                
-                if (pagina != NULL) {
-                    // Algoritmo CLOCK-M: (R=0, M=0) -> reemplazar
-                    if (pagina->referencia == 0 && pagina->modificacion == 0) {
-                        uint32_t victima = memoria->clock_puntero;
-                        memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
-                        
-                        log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M)",
-                                 query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
-                        
-                        pagina->presente = false;
-                        pagina->numero_marco = 0;
-                        
-                        log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
-                                 query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
-                        
-                        file_tag_destruir(marco->file_tag);
-                        marco->file_tag = NULL;
-                        marco->ocupado = false;
-                        
-                        return victima;
-                    }
+        // FASE 1: Buscar (R=0, M=0) SIN modificar bits
+
+        uint32_t posicion_inicial_fase1 = memoria->clock_puntero;
+        bool encontrado_fase1 = false;
+
+        log_trace(memoria->logger, "Query %d: CLOCK-M Fase 1 - Buscando (R=0, M=0) desde posición %d", query_id, posicion_inicial_fase1);
+
+        do {
+            t_marco* marco = memoria->marcos[memoria->clock_puntero];
+            
+            if (marco->ocupado) {
+                t_tabla_paginas* tabla = memoria_obtener_tabla(memoria, marco->file_tag);
+                if (tabla != NULL) {
+                    t_pagina* pagina = memoria_obtener_pagina(tabla, marco->numero_pagina);
                     
-                    // Si R=1, poner R=0 y continuar
-                    if (pagina->referencia == 1) {
-                        pagina->referencia = 0;
+                    if (pagina != NULL) {
+                        log_trace(memoria->logger, "Query %d: CLOCK-M Fase 1 - Marco %d: (R=%d, M=%d)", query_id, memoria->clock_puntero, pagina->referencia, pagina->modificacion); 
+
+                        // Algoritmo CLOCK-M: Buscar (R=0, M=0) sin modificar bit R. En caso de encontrar, reemplazar
+                        if (pagina->referencia == 0 && pagina->modificacion == 0) {
+                            encontrado_fase1 = true;
+                            
+                            uint32_t victima = memoria->clock_puntero;
+                            
+                            
+                            log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 1: R=0, M=0)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+                            
+                            // Liberar la página
+                            pagina->presente = false;
+                            pagina->numero_marco = 0;
+                            
+                            log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
+                            
+                            file_tag_destruir(marco->file_tag);
+                            marco->file_tag = NULL;
+                            marco->ocupado = false;
+
+                            // Avanzamos el puntero
+                            memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
+                            
+                            return victima;
+                        }
+                        
+                        // Si R=1, poner R=0 y continuar
+                        if (pagina->referencia == 1) {
+                            pagina->referencia = 0;
+                        }
                     }
                 }
             }
-        }
+
+            // Avanzar puntero (SIN modificar bits en Fase 1)
+            memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
+
+        } while (memoria->clock_puntero != posicion_inicial_fase1 && !encontrado_fase1);
+
+        // Si encontró en Fase 1, ya retornó arriba
+        // Si no encontró, continuar a Fase 2
+
+        // FASE 2: Buscar (R=0, M=1) CAMBIANDO R=1 a R=0
+
+        uint32_t posicion_inicial_fase2 = memoria->clock_puntero;
+        bool encontrado_fase2 = false;
         
-        memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
+        log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 - Buscando (R=0, M=1) cambiando R desde posición %d", query_id, posicion_inicial_fase2);
+        
+        do {
+            t_marco* marco = memoria->marcos[memoria->clock_puntero];
+            
+            if (marco->ocupado) {
+                t_tabla_paginas* tabla = memoria_obtener_tabla(memoria, marco->file_tag);
+                if (tabla != NULL) {
+                    t_pagina* pagina = memoria_obtener_pagina(tabla, marco->numero_pagina);
+                    
+                    if (pagina != NULL) {
+                        log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 - Marco %d: (R=%d, M=%d)", query_id, memoria->clock_puntero, pagina->referencia, pagina->modificacion);
+                        
+                        // Si R=1, cambiar a R=0
+                        if (pagina->referencia == 1) {
+                            pagina->referencia = 0;
+                            log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 - Marco %d: R cambiado de 1 a 0", query_id, memoria->clock_puntero);
+                        }
+                        
+                        // Buscar (R=0, M=1) después de potencialmente haber cambiado R
+                        if (pagina->referencia == 0 && pagina->modificacion == 1) {
+                            // Encontrado en Fase 2
+                            encontrado_fase2 = true;
+                            
+                            log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 2: R=0, M=1)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+                            
+                            escribir_pagina_modificada_storage(memoria, marco, pagina, query_id, fd_storage, memoria->logger);
+                                               
+                            uint32_t victima = memoria->clock_puntero;
+                            
+                            // Liberar la página
+                            pagina->presente = false;
+                            pagina->numero_marco = 0;
+                            
+                            log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
+                            
+                            file_tag_destruir(marco->file_tag);
+                            marco->file_tag = NULL;
+                            marco->ocupado = false;
+                            
+                            // Avanzar puntero
+                            memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
+                            
+                            return victima;
+                        }
+                    }
+                }
+            }
+            
+            // Avanzar puntero
+            memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
+            
+        } while (memoria->clock_puntero != posicion_inicial_fase2 && !encontrado_fase2);
+        
+        // Si llegamos aquí sin encontrar en Fase 2, volver a Fase 1 (ahora todos los bits R están en 0, así que Fase 1 encontrará algo)
+        log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 completada sin encontrar, volviendo a Fase 1", query_id);
+
     }
+}
+
+static void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger) {
+
+    if (!pagina->modificada) return;
+    
+    log_debug(logger, "Query %d: Escribiendo página modificada %s:%s/%d antes de reemplazo", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+    
+    // Llamar a solicitar_bloque_storage pero para WRITE (necesitas crear función similar)
+    // Por simplicidad, usar la misma lógica que enviar_write_bloque_storage
+    
+    uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(marco->file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(marco->file_tag->tag) + 1 + memoria->tam_pagina;
+    
+    t_buffer* buffer = buffer_create(buffer_size);
+    int offset = 0;
+    
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_uint32(buffer, &offset, WRITE);
+    buffer_add_string(buffer, &offset, marco->file_tag->nombre_file);
+    buffer_add_string(buffer, &offset, marco->file_tag->tag);
+    buffer_add_uint32(buffer, &offset, marco->numero_pagina);
+    buffer_add_uint32(buffer, &offset, memoria->tam_pagina);
+    
+    buffer->stream = realloc(buffer->stream, offset + memoria->tam_pagina);
+    memcpy(buffer->stream + offset, marco->contenido, memoria->tam_pagina);
+    offset += memoria->tam_pagina;
+    buffer->size = offset;
+    
+    t_paquete* paquete = crear_paquete(WRITE, buffer);
+    enviar_paquete(logger, paquete, fd_storage);
+    eliminar_paquete(paquete);
+    
+    t_paquete* resp = recibir_paquete(logger, fd_storage);
+
+    if (!resp || resp->codigo_operacion != OPERATION_OK) {
+        log_error(logger, "Query %d: Error al escribir página modificada en reemplazo", query_id);
+    }
+    if (resp) eliminar_paquete(resp);
+    
+    pagina->modificada = false;
+    pagina->modificacion = 0;
 }
 
 // ===================== AUXILIARES ====================
