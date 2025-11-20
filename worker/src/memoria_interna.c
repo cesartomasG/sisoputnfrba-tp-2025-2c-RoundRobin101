@@ -531,7 +531,9 @@ static void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_mar
     t_paquete* resp = recibir_paquete(logger, fd_storage);
 
     if (!resp || resp->codigo_operacion != OPERATION_OK) {
-        log_error(logger, "Query %d: Error al escribir página modificada en reemplazo", query_id);
+        log_error(logger, "Query %d: ERROR - Storage no pudo escribir página modificada en reemplazo", query_id);
+    } else {
+        log_info(logger, "Query %d: Página modificada %s:%s/%d escrita exitosamente en Storage", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
     }
     if (resp) eliminar_paquete(resp);
     

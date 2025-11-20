@@ -237,17 +237,17 @@ bool enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t que
     // Recibimos respuesta del Storage
     t_paquete* resp = recibir_paquete(logger, conexion_storage);
     if (!resp) {
-        log_error(logger, "Query %d: Storage no respondió a operación %s para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
+        log_error(logger, "## Query %d: Storage no respondió a operación %s para %s:%s. Desconexión detectada.", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
         return false;
     }
 
     if (resp->codigo_operacion != OPERATION_OK) {
-        log_error(logger, "## Query %d: Storage devolvió ERROR (op_code = %d) en %s", query_id, resp->codigo_operacion, operacion_to_string(inst->tipo));
+        log_error(logger, "## Query %d: Storage devolvió ERROR (op_code = %d) en operación %s para %s:%s", query_id, resp->codigo_operacion, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
         eliminar_paquete(resp);
         return false;
     }
 
-    log_info(logger, "## Query %d: Instrucción realizada correctamente (%s)", query_id, operacion_to_string(inst->tipo));
+    log_info(logger, "## Query %d: Instrucción %s realizada exitosamente en Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     eliminar_paquete(resp);
     return true;
 
@@ -293,17 +293,17 @@ bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_i
     t_paquete* resp = recibir_paquete(logger, fd_storage);
     
     if (!resp) {
-        log_error(logger, "Query %d: Storage no respondió al escribir bloque %d de %s:%s", query_id, numero_bloque, file, tag);
+        log_error(logger, "## Query %d: Storage no respondió al escribir bloque %d de %s:%s. Desconexión detectada.", query_id, numero_bloque, file, tag);
         return false;
     }
     
     if (resp->codigo_operacion != OPERATION_OK) {
-        log_error(logger, "Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
+        log_error(logger, "## Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
         eliminar_paquete(resp);
         returne false;
     }
 
-    log_info(logger, "Query %d: Bloque %d de %s:%s escrito exitosamente en Storage", query_id, numero_bloque, file, tag);
+    log_info(logger, "## Query %d: Bloque %d de %s:%s escrito exitosamente en Storage", query_id, numero_bloque, file, tag);
     eliminar_paquete(resp);
     return true;
 }
@@ -549,18 +549,26 @@ bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
 
 bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     
-    log_trace(ctx->logger, "Query %d: Ejecutando FLUSH para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+    log_info(ctx->logger, "Query %d: Ejecutando FLUSH para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
     
     // Obtener tabla de páginas del File:Tag
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
     t_tabla_paginas* tabla = memoria_obtener_tabla(ctx->memoria, file_tag);
     
     if (tabla == NULL) {
-        log_warning(ctx->logger, "Query %d: No existe tabla de páginas para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+        log_debug(ctx->logger, "Query %d: No existe tabla de páginas para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
         file_tag_destruir(file_tag);
         return true;
     }
     
+    int paginas_modificadas = 0;
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_pagina* pagina = list_get(tabla->paginas, i);
+        if (pagina->presente && pagina->modificada) paginas_modificadas++;
+    }
+
+    log_debug(ctx->logger, "Query %d: Se encontraron %d páginas modificadas en %s:%s", ctx->query_id, paginas_modificadas, inst->file_origen, inst->tag_origen);
+
     // Recorrer todas las páginas y escribir las modificadas en Storage
     for (int i = 0; i < list_size(tabla->paginas); i++) {
         t_pagina* pagina = list_get(tabla->paginas, i);
@@ -572,8 +580,8 @@ bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
             
             log_debug(ctx->logger, "Query %d: Persistiendo bloque %d de %s:%s (marco %d)", ctx->query_id, pagina->numero_pagina, inst->file_origen, inst->tag_origen, numero_marco);
             
-            // Enviar bloque al Storage usando la función específica
             if(!enviar_write_bloque_storage(ctx->logger, ctx->fd_storage, ctx->query_id, inst->file_origen, inst->tag_origen, pagina->numero_pagina, ctx->memoria->tam_pagina, contenido)) {
+                log_error(ctx->logger, "Query %d: La instrucción FLUSH falló al escribir bloque %d", ctx->query_id, pagina->numero_pagina);
                 file_tag_destruir(file_tag);
                 return false;
             }
@@ -584,7 +592,7 @@ bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
         }
     }
     
-    log_info(ctx->logger, "Query %d: FLUSH completado para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+    log_info(ctx->logger, "Query %d: FLUSH completado exitosamente para %s:%s. %d bloques escritos.", ctx->query_id, inst->file_origen, inst->tag_origen, paginas_modificadas);
     
     file_tag_destruir(file_tag);
     return true;
