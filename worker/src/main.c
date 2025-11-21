@@ -124,6 +124,8 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     worker->estado->pc_pendiente = 0;
     pthread_mutex_init(&worker->estado->mutex, NULL);
     pthread_cond_init(&worker->estado->cond_pcb, NULL);
+
+    worker->thread_escuchador = 0;
     
     log_info(worker->logger, "Worker inicializado correctamente. ID: %d", worker->worker_id);
 

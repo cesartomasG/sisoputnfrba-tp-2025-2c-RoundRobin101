@@ -1,4 +1,5 @@
 #include "memoria_interna.h"
+#include <utils/conexiones.h>
 
 // ===================== CREACION Y DESTRUCCION DE MEMORIA ====================
 
@@ -70,7 +71,7 @@ void memoria_destruir(t_memoria_interna* memoria) {
 
 // ===================== ESCRIBIR EN Y LEER DE MEMORIA ====================
 
-void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id, int fd_storage) {
+bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id, int fd_storage) {
     
     pthread_mutex_lock(&memoria->mutex_memoria);
     
@@ -91,8 +92,7 @@ void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
             
             if (contenido_storage == NULL) {
                 log_error(memoria->logger, "Query %d: Error cargando bloque %d desde Storage", query_id, numero_pagina);
-                // Crear bloque vacío como fallback
-                contenido_storage = calloc(1, memoria->tam_pagina);
+                return false;
             }
             
             memoria_cargar_pagina(memoria, file_tag, numero_pagina, contenido_storage, query_id, fd_storage);
@@ -101,12 +101,19 @@ void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
             pthread_mutex_lock(&memoria->mutex_memoria);
             direccion_fisica = memoria_traducir_direccion(memoria, file_tag, direccion_actual, query_id);
         }
+
+        if (direccion_fisica == UINT32_MAX) {
+            pthread_mutex_unlock(&memoria->mutex_memoria);
+            log_error(memoria->logger, "Query %d: Error: no se pudo mapear la dirección lógica %u después de cargar la página.", query_id, direccion_actual);
+            return false;
+        }
         
         uint32_t bytes_en_pagina = memoria->tam_pagina - (direccion_actual % memoria->tam_pagina);
         uint32_t bytes_a_escribir = (tamanio - bytes_escritos < bytes_en_pagina) ?  (tamanio - bytes_escritos) : bytes_en_pagina;
         
         // Escribir en memoria
-        memcpy(memoria->espacio_usuario + direccion_fisica, contenido + bytes_escritos, bytes_a_escribir);
+        memcpy((uint8_t*)memoria->espacio_usuario + direccion_fisica, (uint8_t*)contenido + bytes_escritos, bytes_a_escribir);
+        //memcpy(memoria->espacio_usuario + direccion_fisica, contenido + bytes_escritos, bytes_a_escribir);
         
         // Marcar página como modificada
         uint32_t numero_pagina = direccion_actual / memoria->tam_pagina;
@@ -125,6 +132,7 @@ void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
     }
     
     pthread_mutex_unlock(&memoria->mutex_memoria);
+    return true;
 }
 
 void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id, int fd_storage) {
@@ -132,6 +140,13 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
     pthread_mutex_lock(&memoria->mutex_memoria);
     
     void* buffer = malloc(tamanio);
+
+    if (buffer == NULL) {
+        pthread_mutex_unlock(&memoria->mutex_memoria);
+        log_error(memoria->logger, "Query %d: Error al asignar buffer de lectura", query_id);
+        return NULL;
+    }
+
     uint32_t bytes_leidos = 0;
     
     while (bytes_leidos < tamanio) {
@@ -145,13 +160,13 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
             
             log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",  query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
-            // ✅ Solicitar bloque al Storage
+            // Solicitar bloque al Storage
             void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id);
             
             if (contenido_storage == NULL) {
-                log_error(memoria->logger, "Query %d: Error cargando bloque %d desde Storage", query_id, numero_pagina);
-                // Crear bloque vacío como fallback
-                contenido_storage = calloc(1, memoria->tam_pagina);
+                log_error(memoria->logger, "Query %d: ERROR - No se pudo cargar bloque %d desde Storage", query_id, numero_pagina);
+                free(buffer);
+                return NULL;
             }
             
             memoria_cargar_pagina(memoria, file_tag, numero_pagina, contenido_storage, query_id, fd_storage);
@@ -229,7 +244,6 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
         pagina->ultimo_acceso = 0;
         pagina->referencia = 0;
         pagina->modificacion = 0;
-        pagina->file_tag = file_tag_crear(file_tag->nombre_file, file_tag->tag);
         list_add(tabla->paginas, pagina);
     }
     
@@ -256,7 +270,7 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     pagina->referencia = 1;
     
     marco->ocupado = true;
-    marco->file_tag = file_tag_crear(file_tag->nombre_file, file_tag->tag);
+    marco->file_tag = tabla->file_tag; 
     marco->numero_pagina = numero_pagina;
     
     // Copiar contenido
@@ -363,7 +377,6 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, i
     
     log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, marco_victima, marco->file_tag->nombre_file, marco->file_tag->tag);
     
-    file_tag_destruir(marco->file_tag);
     marco->file_tag = NULL;
     marco->ocupado = false;
     
@@ -407,7 +420,6 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             
                             log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
                             
-                            file_tag_destruir(marco->file_tag);
                             marco->file_tag = NULL;
                             marco->ocupado = false;
 
@@ -469,7 +481,6 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             
                             log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
                             
-                            file_tag_destruir(marco->file_tag);
                             marco->file_tag = NULL;
                             marco->ocupado = false;
                             
@@ -547,10 +558,8 @@ void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* fil
         if (marco->ocupado && marco->file_tag != NULL && 
             file_tag_comparar(marco->file_tag, file_tag)) {
             
-            log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
-                     query_id, i, file_tag->nombre_file, file_tag->tag);
+            log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, i, file_tag->nombre_file, file_tag->tag);
             
-            file_tag_destruir(marco->file_tag);
             marco->file_tag = NULL;
             marco->ocupado = false;
         }

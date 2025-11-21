@@ -247,7 +247,7 @@ bool enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t que
         return false;
     }
 
-    log_info(logger, "## Query %d: Instrucción %s realizada exitosamente en Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
+    //log_info(logger, "## Query %d: Instrucción %s realizada exitosamente en Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     eliminar_paquete(resp);
     return true;
 
@@ -438,7 +438,7 @@ void query_ejecutar(t_contexto_query* contexto) {
             break;
         }
         
-        if (!contexto->finalizada && !contexto->desalojada) {
+        if (exito && !contexto->finalizada && !contexto->desalojada) {
             // Log de instrucción realizada
             log_info(contexto->logger, "## Query %d: - Instrucción realizada: %s", contexto->query_id, operacion_to_string(inst->tipo));
             contexto->pc++;
@@ -510,10 +510,15 @@ bool ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
     
     // Escribir en memoria interna
     uint32_t tamanio = strlen(inst->contenido);
-    memoria_escribir(ctx->memoria, file_tag, inst->direccion_base, inst->contenido, tamanio, ctx->query_id, ctx->fd_storage);
+    bool exito = memoria_escribir(ctx->memoria, file_tag, inst->direccion_base, inst->contenido, tamanio, ctx->query_id, ctx->fd_storage);
     
     file_tag_destruir(file_tag);
 
+    if (!exito) {
+        log_error(ctx->logger, "Query %d: Error al escribir en memoria para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+        return false;
+    }
+    
     return true;
 }
 
@@ -525,6 +530,12 @@ bool ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     // Leer de memoria interna
     void* contenido = memoria_leer(ctx->memoria, file_tag, inst->direccion_base, inst->tamanio, ctx->query_id, ctx->fd_storage);
     
+    if (contenido == NULL) {
+        log_error(ctx->logger, "Query %d: Error al leer de memoria", ctx->query_id);
+        file_tag_destruir(file_tag);
+        return false;
+    }
+
     // Enviar contenido leído al Master
     enviar_lectura_master(ctx->fd_master, ctx->query_id, inst->file_origen, inst->tag_origen, contenido, inst->tamanio, ctx->logger);
     

@@ -11,9 +11,6 @@
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include <commons/bitarray.h>
-#include <utils/protocolo.h>
-#include <utils/conexiones.h>
-#include <utils/sockets.h>
 
 // Estructura para identificar el algoritmo de reemplazo
 typedef enum {
@@ -37,7 +34,6 @@ typedef struct {
     uint32_t ultimo_acceso; // Para LRU
     uint8_t referencia;     // Para CLOCK-M (bit R)
     uint8_t modificacion;   // Para CLOCK-M (bit M)
-    t_file_tag* file_tag;
 } t_pagina;
 
 // Estructura de tabla de páginas por File:Tag
@@ -74,7 +70,7 @@ typedef struct {
 // ==================== FUNCIONES PRINCIPALES DE MEMORIA ====================
 t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t tam_pagina, uint32_t retardo_memoria, t_algoritmo_reemplazo algoritmo_reemplazo, t_log* logger);
 void memoria_destruir(t_memoria_interna* memoria);
-void memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id, int fd_storage);
+bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, void* contenido, uint32_t tamanio, uint32_t query_id, int fd_storage);
 void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id, int fd_storage);
 
 // ==================== FUNCIONES DE GESTION DE TABLAS Y PAGINAS ====================
