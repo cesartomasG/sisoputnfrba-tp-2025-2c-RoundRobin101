@@ -9,6 +9,7 @@
 #include <commons/string.h>
 #include <commons/collections/list.h>
 #include <commons/config.h>
+#include "worker.h"
 #include "memoria_interna.h"
 #include <utils/conexiones.h>
 #include <utils/protocolo.h>

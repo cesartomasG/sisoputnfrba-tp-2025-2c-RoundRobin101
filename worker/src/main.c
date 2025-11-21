@@ -112,6 +112,7 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     worker->ejecutando = false;
     worker->memoria_interna = NULL;
     pthread_mutex_init(&worker->mutex_ejecucion, NULL);
+    
 
     // Inicializar estado compartido
     worker->estado = malloc(sizeof(t_estado_compartido));

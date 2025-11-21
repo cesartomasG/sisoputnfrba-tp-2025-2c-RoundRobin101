@@ -11,6 +11,9 @@
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include <commons/bitarray.h>
+#include <utils/protocolo.h>
+#include <utils/conexiones.h>
+#include <utils/sockets.h>
 
 // Estructura para identificar el algoritmo de reemplazo
 typedef enum {
@@ -90,7 +93,7 @@ char* file_tag_to_string(t_file_tag* file_tag);
 // ==================== FUNCIONES DE ALGORITMOS DE REEMPLAZO ====================
 uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage);
 uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage);
-static void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger);
+void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger);
 
 // ==================== FUNCIONES AUXILIARES ====================
 void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t query_id);

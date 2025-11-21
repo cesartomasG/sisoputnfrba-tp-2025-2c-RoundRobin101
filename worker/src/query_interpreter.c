@@ -300,7 +300,7 @@ bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_i
     if (resp->codigo_operacion != OPERATION_OK) {
         log_error(logger, "## Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
         eliminar_paquete(resp);
-        returne false;
+        return false;
     }
 
     log_info(logger, "## Query %d: Bloque %d de %s:%s escrito exitosamente en Storage", query_id, numero_bloque, file, tag);

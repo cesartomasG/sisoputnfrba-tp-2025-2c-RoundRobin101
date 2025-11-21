@@ -34,7 +34,7 @@ t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t tam_pagina, uint
     
     pthread_mutex_init(&memoria->mutex_memoria, NULL);
     
-    log_info(logger, "Memoria Interna creada: %d bytes, %d marcos de %d bytes, algoritmo %s", tam_memoria, memoria->cantidad_marcos, tam_pagina, algoritmo_reemplazo);
+    log_info(logger, "Memoria Interna creada: %d bytes, %d marcos de %d bytes, algoritmo %d", tam_memoria, memoria->cantidad_marcos, tam_pagina, algoritmo_reemplazo);
     
     return memoria;
 }
@@ -194,7 +194,7 @@ t_tabla_paginas* memoria_obtener_tabla(t_memoria_interna* memoria, t_file_tag* f
 t_tabla_paginas* memoria_crear_tabla(t_memoria_interna* memoria, t_file_tag* file_tag) {
     
     t_tabla_paginas* tabla = malloc(sizeof(t_tabla_paginas));
-    tabla->file_tag = crear_file_tag(file_tag->nombre_file, file_tag->tag);
+    tabla->file_tag = file_tag_crear(file_tag->nombre_file, file_tag->tag);
     tabla->paginas = list_create();
     list_add(memoria->tablas_paginas, tabla);
     return tabla;
@@ -276,7 +276,7 @@ uint32_t memoria_traducir_direccion(t_memoria_interna* memoria, t_file_tag* file
     t_tabla_paginas* tabla = memoria_obtener_tabla(memoria, file_tag);
     if (tabla == NULL) {
         log_error(memoria->logger, "Query %d: Tabla de páginas no encontrada para %s:%s", query_id, file_tag->nombre_file, file_tag->tag);
-        return 0;
+        return UINT32_MAX;
     }
     
     t_pagina* pagina = memoria_obtener_pagina(tabla, numero_pagina);
@@ -416,11 +416,6 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             
                             return victima;
                         }
-                        
-                        // Si R=1, poner R=0 y continuar
-                        if (pagina->referencia == 1) {
-                            pagina->referencia = 0;
-                        }
                     }
                 }
             }
@@ -498,7 +493,7 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
     }
 }
 
-static void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger) {
+void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger) {
 
     if (!pagina->modificada) return;
     
@@ -613,7 +608,7 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     // Recibir READ_RESPONSE del Storage
     t_paquete* respuesta = recibir_paquete(logger, fd_storage);
     if (respuesta == NULL) {
-        log_error(logger, "Query %d: Storage no respondió al solicitar bloque %d de %s:%s", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        log_error(logger, "Query %d: Storage no respondió al solicitar bloque %d de %s:%s. Desconexión detectada.", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
         return NULL;
     }
     
