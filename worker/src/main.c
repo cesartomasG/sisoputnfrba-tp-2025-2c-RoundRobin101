@@ -378,6 +378,7 @@ void worker_ejecutar_queries(t_worker* worker) {
         
         pthread_mutex_unlock(&worker->estado->mutex);
         
+        // LOG OBLIGATORIO - RECEPCIÓN DE QUERY
         log_info(worker->logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
         
         // Crear contexto y ejecutar

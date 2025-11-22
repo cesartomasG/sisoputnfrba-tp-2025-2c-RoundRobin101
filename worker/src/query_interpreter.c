@@ -392,7 +392,7 @@ void query_ejecutar(t_contexto_query* contexto) {
         
         t_instruccion* inst = list_get(contexto->instrucciones, contexto->pc);
         
-        // Log de FETCH
+        // LOG OBLIGATORIO - FETCH INSTRUCCIÓN
         log_info(contexto->logger, "## Query %d: FETCH - Program Counter: %d - %s", contexto->query_id, contexto->pc, operacion_to_string(inst->tipo));
         
         // Ejecutar instrucción según su tipo
@@ -439,7 +439,7 @@ void query_ejecutar(t_contexto_query* contexto) {
         }
         
         if (exito && !contexto->finalizada && !contexto->desalojada) {
-            // Log de instrucción realizada
+            // LOG OBLIGATORIO - INSTRUCCIÓN REALIZADA
             log_info(contexto->logger, "## Query %d: - Instrucción realizada: %s", contexto->query_id, operacion_to_string(inst->tipo));
             contexto->pc++;
 
@@ -489,6 +489,7 @@ uint32_t query_desalojar(t_contexto_query* contexto) {
         }
     }
 
+    // LOG OBLIGATORIO - DESALOJO DE QUERY
     log_info(contexto->logger, "## Query %d: Desalojada por pedido del Master", contexto->query_id);
     return contexto->pc;
 }

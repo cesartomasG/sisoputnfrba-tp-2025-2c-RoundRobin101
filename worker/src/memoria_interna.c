@@ -85,6 +85,7 @@ bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
             uint32_t numero_pagina = direccion_actual / memoria->tam_pagina;
             pthread_mutex_unlock(&memoria->mutex_memoria);
 
+            // LOG OBLIGATORIO - BLOQUE FALTANTE EN MEMORIA
             log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
             // Solicitar bloque al Storage
@@ -126,6 +127,7 @@ bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
         
         memoria_aplicar_retardo(memoria);
         
+        // LOG OBLIGATORIO - ESCRITURA MEMORIA
         log_info(memoria->logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s", query_id, direccion_fisica, bytes_a_escribir, (char*)(contenido + bytes_escritos));
         
         bytes_escritos += bytes_a_escribir;
@@ -158,6 +160,7 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
             uint32_t numero_pagina = direccion_actual / memoria->tam_pagina;
             pthread_mutex_unlock(&memoria->mutex_memoria);
             
+            // LOG OBLIGATORIO - BLOQUE FALTANTE EN MEMORIA
             log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",  query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
             // Solicitar bloque al Storage
@@ -184,6 +187,7 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
         
         memoria_aplicar_retardo(memoria);
         
+        // LOG OBLIGATORIO - LECTURA DE MEMORIA
         log_info(memoria->logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", query_id, direccion_fisica, bytes_a_leer, (char*)(buffer + bytes_leidos));
         
         bytes_leidos += bytes_a_leer;
@@ -262,6 +266,9 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     } else {
         numero_marco = marco->numero_marco;
     }
+
+    // LOG OBLIGATORIO - ASIGNACIÓN DE MARCO
+    log_info(memoria->logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s", query_id, numero_marco, numero_pagina, file_tag->nombre_file, file_tag->tag);
     
     // Asignar marco a la página
     pagina->numero_marco = numero_marco;
@@ -276,7 +283,7 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     // Copiar contenido
     memcpy(marco->contenido, contenido, memoria->tam_pagina);
     
-    log_info(memoria->logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s", query_id, numero_marco, numero_pagina, file_tag->nombre_file, file_tag->tag);
+    // LOG OBLIGATORIO - BLOQUE INGRESADO EN MEMORIA
     log_info(memoria->logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d", query_id, file_tag->nombre_file, file_tag->tag, numero_pagina, numero_marco);
     
     pthread_mutex_unlock(&memoria->mutex_memoria);
@@ -295,7 +302,6 @@ uint32_t memoria_traducir_direccion(t_memoria_interna* memoria, t_file_tag* file
     
     t_pagina* pagina = memoria_obtener_pagina(tabla, numero_pagina);
     if (pagina == NULL || !pagina->presente) {
-        log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
         return UINT32_MAX; // Indica page fault
     }
     
@@ -364,6 +370,7 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, i
     t_tabla_paginas* tabla_victima = memoria_obtener_tabla(memoria, marco->file_tag);
     t_pagina* pagina_victima = memoria_obtener_pagina(tabla_victima, marco->numero_pagina);
     
+    // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
     log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (LRU)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
     
     // Si está modificada, debería escribirse en storage antes de liberar
@@ -375,6 +382,7 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, i
     pagina_victima->presente = false;
     pagina_victima->numero_marco = 0;
     
+    // LOG OBLIGATORIO - LIBERACIÓN DE MARCO
     log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, marco_victima, marco->file_tag->nombre_file, marco->file_tag->tag);
     
     marco->file_tag = NULL;
@@ -411,13 +419,14 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             
                             uint32_t victima = memoria->clock_puntero;
                             
-                            
+                            // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
                             log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 1: R=0, M=0)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
                             
                             // Liberar la página
                             pagina->presente = false;
                             pagina->numero_marco = 0;
-                            
+                        
+                            // LOG OBLIGATORIO - LIBERACIÓN DE MARCO    
                             log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
                             
                             marco->file_tag = NULL;
@@ -469,6 +478,7 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             // Encontrado en Fase 2
                             encontrado_fase2 = true;
                             
+                            // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
                             log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 2: R=0, M=1)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
                             
                             escribir_pagina_modificada_storage(memoria, marco, pagina, query_id, fd_storage, memoria->logger);
@@ -479,6 +489,7 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             pagina->presente = false;
                             pagina->numero_marco = 0;
                             
+                            // LOG OBLIGATORIO - LIBERACIÓN DE MARCO
                             log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, victima, marco->file_tag->nombre_file, marco->file_tag->tag);
                             
                             marco->file_tag = NULL;
@@ -558,6 +569,7 @@ void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* fil
         if (marco->ocupado && marco->file_tag != NULL && 
             file_tag_comparar(marco->file_tag, file_tag)) {
             
+            // LOG OBLIGATORIO - LIBERACIÓN DE MARCO
             log_info(memoria->logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, i, file_tag->nombre_file, file_tag->tag);
             
             marco->file_tag = NULL;
