@@ -7,7 +7,7 @@ t_instruccion* parsear_instruccion(char* linea) {
     if (linea == NULL || strlen(linea) == 0) return NULL;
     
     // Eliminar espacios y saltos de línea
-    string_trim(&linea);
+    //string_trim(*linea); //TODO está tirando error, revisar
     if (strlen(linea) == 0) return NULL;
     
     t_instruccion* inst = malloc(sizeof(t_instruccion));
@@ -131,7 +131,6 @@ t_buffer* serializar_instruccion(t_instruccion* inst, uint32_t query_id){
     int offset = 0;
 
     buffer_add_uint32(buffer, &offset, query_id);
-    buffer_add_uint32(buffer, &offset, inst->tipo);
 
     switch (inst->tipo) {
         case CREATE:

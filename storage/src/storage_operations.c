@@ -82,7 +82,6 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     // Deserializar PRIMERO para conocer file:tag antes de lockear
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     
@@ -166,7 +165,6 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
     // Deserializar PRIMERO para conocer file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     uint32_t tamanio_nuevo = buffer_read_uint32(paquete->buffer, &offset);
@@ -285,7 +283,6 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
     // Deserializar PRIMERO para conocer file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     uint32_t direccion_base = buffer_read_uint32(paquete->buffer, &offset); // número de bloque lógico
@@ -486,7 +483,6 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // Deserializar PRIMERO para conocer file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     uint32_t direccion_base = buffer_read_uint32(paquete->buffer, &offset); // bloque lógico
@@ -627,7 +623,6 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // Deserializar PRIMERO para conocer ambos file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file_origen = buffer_read_string(paquete->buffer, &offset);
     char* tag_origen = buffer_read_string(paquete->buffer, &offset);
     char* file_destino = buffer_read_string(paquete->buffer, &offset);
@@ -781,7 +776,6 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
     // Deserializar PRIMERO para conocer file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
 
@@ -881,7 +875,6 @@ int storage_handle_flush(t_log* logger, int socket_cliente, t_paquete* paquete) 
     usleep(retardo_operacion_global);
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     
@@ -898,7 +891,6 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
     // Deserializar PRIMERO para conocer file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-    buffer_read_uint32(paquete->buffer, &offset); // tipo_op (no usado)
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
     

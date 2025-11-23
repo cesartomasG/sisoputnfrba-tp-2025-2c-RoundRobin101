@@ -12,7 +12,7 @@
 #define BITMAP_FILE          "bitmap.bin"
 #define HASH_INDEX_FILE      "blocks_hash_index.config"
 #define DIR_PHYSICAL         "physical_blocks/"
-#define DIR_FILES            "files/"
+#define DIR_FILES            "files"
 
 /**
  * @brief Inicializa el Storage completo según el flag fresh_start.

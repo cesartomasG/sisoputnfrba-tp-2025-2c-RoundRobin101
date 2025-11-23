@@ -86,6 +86,10 @@ int main(int argc, char* argv[]){
 t_worker* crear_worker(char* config_path, uint32_t worker_id){
 
     t_worker* worker = malloc(sizeof(t_worker));
+    if (worker == NULL) {
+        printf("Error al asignar memoria para el Worker\n");
+        return NULL;
+    }
 
     // Asignamos el id del Worker
     worker->worker_id = worker_id;
@@ -104,6 +108,12 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
 
     // Creamos el logger
     worker->logger = crear_worker_logger(worker->config->log_level);
+    if (worker->logger == NULL) {
+        printf("Error al crear el logger del Worker\n");
+        destruir_worker_config(worker->config);
+        free(worker);
+        return NULL;
+    }
 
     // Inicializamos el resto del Worker
     worker->master_socket = -1;
@@ -111,19 +121,36 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     worker->block_size = 0;
     worker->ejecutando = false;
     worker->memoria_interna = NULL;
-    pthread_mutex_init(&worker->mutex_ejecucion, NULL);
+    if(pthread_mutex_init(&worker->mutex_ejecucion, NULL) != 0) {
+        log_error(worker->logger, "Error al inicializar el mutex del Worker");
+        destruir_worker(worker);
+        return NULL;
+    }
     
 
     // Inicializar estado compartido
     worker->estado = malloc(sizeof(t_estado_compartido));
+    if (worker->estado == NULL) {
+        log_error(worker->logger, "Error al asignar memoria para el estado compartido");
+        destruir_worker(worker);
+        return NULL;
+    }
     worker->estado->ejecutando_query = false;
     worker->estado->solicitud_desalojo = false;
     worker->estado->hay_pcb_pendiente = false;
     worker->estado->query_id_pendiente = 0;
     worker->estado->path_query_pendiente = NULL;
     worker->estado->pc_pendiente = 0;
-    pthread_mutex_init(&worker->estado->mutex, NULL);
-    pthread_cond_init(&worker->estado->cond_pcb, NULL);
+    if(pthread_mutex_init(&worker->estado->mutex, NULL) != 0) {
+        log_error(worker->logger, "Error al inicializar el mutex del estado compartido");
+        destruir_worker(worker);
+        return NULL;
+    }
+    if(pthread_cond_init(&worker->estado->cond_pcb, NULL) != 0) {
+        log_error(worker->logger, "Error al inicializar la condición del estado compartido");
+        destruir_worker(worker);
+        return NULL;
+    }
 
     worker->thread_escuchador = 0;
     
@@ -213,7 +240,7 @@ t_worker_config* cargar_worker_config(char* config_path){
     worker_config->puerto_storage   = strdup(config_get_string_value(config, "PUERTO_STORAGE"));
     worker_config->tam_memoria      = config_get_int_value(config, "TAM_MEMORIA");
     worker_config->retardo_memoria  = config_get_int_value(config, "RETARDO_MEMORIA");
-    worker_config->path_queries     = strdup(config_get_string_value(config, "PATH_QUERIES"));
+    worker_config->path_queries     = config_get_string_value(config, "PATH_QUERIES");
     worker_config->log_level        = strdup(config_get_string_value(config, "LOG_LEVEL"));
 
     char* algoritmo_str = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
@@ -252,6 +279,8 @@ int conexion_worker_storage(t_worker* worker){
         return -1;
     }
     
+    worker->storage_socket = fd_storage;
+
     // Realizamos handshake
     enviar_tipo_cliente(worker->logger, fd_storage, WORKER);
 
@@ -297,6 +326,8 @@ int conexion_worker_master(t_worker* worker){
         return -1;
     }
     
+    worker->master_socket = fd_master;
+
     // Realizamos handshake
     enviar_tipo_cliente(worker->logger, fd_master, WORKER);
     
