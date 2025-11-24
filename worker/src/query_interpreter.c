@@ -7,15 +7,21 @@ t_instruccion* parsear_instruccion(char* linea) {
     if (linea == NULL || strlen(linea) == 0) return NULL;
     
     // Eliminar espacios y saltos de línea
-    //string_trim(*linea); //TODO está tirando error, revisar
-    if (strlen(linea) == 0) return NULL;
+    char* linea_limpia = strdup(linea);
+    string_trim(&linea_limpia);
+    
+    if (strlen(linea_limpia) == 0){
+        free(linea_limpia);
+        return NULL;
+    }
     
     t_instruccion* inst = malloc(sizeof(t_instruccion));
     memset(inst, 0, sizeof(t_instruccion));
     
-    char** tokens = string_split(linea, " ");
+    char** tokens = string_split(linea_limpia, " ");
     if (tokens[0] == NULL) {
         free(inst);
+        free(linea_limpia);
         return NULL;
     }
     

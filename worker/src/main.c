@@ -98,16 +98,17 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     worker->config = cargar_worker_config(config_path);
 
     if (!worker->config) {
-    // Crear logger mínimo para poder loguear
-    t_log* logger_temp = log_create("worker.log", "WORKER", true, LOG_LEVEL_INFO);
-    log_error(logger_temp, "Error al cargar el archivo de configuración");
-    log_destroy(logger_temp);
-    free(worker);
-    return NULL;
+        // Crear logger mínimo para poder loguear
+        t_log* logger_temp = log_create("worker.log", "WORKER", true, LOG_LEVEL_INFO);
+        log_error(logger_temp, "Error al cargar el archivo de configuración");
+        log_destroy(logger_temp);
+        free(worker);
+        return NULL;
     }
 
     // Creamos el logger
     worker->logger = crear_worker_logger(worker->config->log_level);
+    
     if (worker->logger == NULL) {
         printf("Error al crear el logger del Worker\n");
         destruir_worker_config(worker->config);
@@ -121,6 +122,7 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     worker->block_size = 0;
     worker->ejecutando = false;
     worker->memoria_interna = NULL;
+    
     if(pthread_mutex_init(&worker->mutex_ejecucion, NULL) != 0) {
         log_error(worker->logger, "Error al inicializar el mutex del Worker");
         destruir_worker(worker);
@@ -130,6 +132,7 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
 
     // Inicializar estado compartido
     worker->estado = malloc(sizeof(t_estado_compartido));
+    
     if (worker->estado == NULL) {
         log_error(worker->logger, "Error al asignar memoria para el estado compartido");
         destruir_worker(worker);
@@ -141,11 +144,13 @@ t_worker* crear_worker(char* config_path, uint32_t worker_id){
     worker->estado->query_id_pendiente = 0;
     worker->estado->path_query_pendiente = NULL;
     worker->estado->pc_pendiente = 0;
+    
     if(pthread_mutex_init(&worker->estado->mutex, NULL) != 0) {
         log_error(worker->logger, "Error al inicializar el mutex del estado compartido");
         destruir_worker(worker);
         return NULL;
     }
+    
     if(pthread_cond_init(&worker->estado->cond_pcb, NULL) != 0) {
         log_error(worker->logger, "Error al inicializar la condición del estado compartido");
         destruir_worker(worker);
