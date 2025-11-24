@@ -301,6 +301,12 @@ bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_i
         log_error(logger, "## Query %d: Storage no respondió al escribir bloque %d de %s:%s. Desconexión detectada.", query_id, numero_bloque, file, tag);
         return false;
     }
+
+    if (resp->codigo_operacion == LIMITE_EXCEDIDO) {
+        log_error(logger, "## Query %d: ERROR - Escritura fuera de límite en %s:%s, bloque %d", query_id, file, tag, numero_bloque);
+        eliminar_paquete(resp);
+        return false;
+    }
     
     if (resp->codigo_operacion != OPERATION_OK) {
         log_error(logger, "## Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
@@ -506,6 +512,21 @@ bool ejecutar_create(t_contexto_query* ctx, t_instruccion* inst) {
 }
 
 bool ejecutar_truncate(t_contexto_query* ctx, t_instruccion* inst) {
+    
+    // Validamos que el tamaño sea múltiplo del tamaño de bloque
+    if (inst->tamanio % ctx->memoria->tam_pagina != 0) {
+        log_error(ctx->logger, "Query %d: ERROR - TRUNCATE con tamaño inválido. El tamaño %u no es múltiplo del tamaño de bloque %u para %s:%s",
+                  ctx->query_id, 
+                  inst->tamanio, 
+                  ctx->memoria->tam_pagina,
+                  inst->file_origen, 
+                  inst->tag_origen);
+        return false;
+    }
+
+    // Informamos que el tamaño es correcto
+    log_debug(ctx->logger, "Query %d: Validación exitosa - Tamaño %u es múltiplo de %u", ctx->query_id, inst->tamanio, ctx->memoria->tam_pagina);
+    
     return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
 }
 

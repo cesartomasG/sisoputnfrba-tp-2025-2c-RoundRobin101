@@ -30,6 +30,7 @@ typedef enum {
     END = 17,
     OPERATION_OK = 18,
     DESALOJAR_QUERY = 19,
+    LIMITE_EXCEDIDO = 20    // Lectura/Escritura fuera del limite
 } op_code_t;
 
 typedef struct {

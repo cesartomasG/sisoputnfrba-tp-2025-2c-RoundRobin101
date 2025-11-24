@@ -89,13 +89,19 @@ bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
             log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
             // Solicitar bloque al Storage
-            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id);
+            op_code_t error_code;
+            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id, &error_code);
             
             if (contenido_storage == NULL) {
-                log_error(memoria->logger, "Query %d: Error cargando bloque %d desde Storage", query_id, numero_pagina);
+                // Verificar tipo de error
+                if (error_code == LIMITE_EXCEDIDO) {
+                    log_error(memoria->logger, "Query %d: ERROR - Escritura fuera de límite en %s:%s (dirección %u)", query_id, file_tag->nombre_file, file_tag->tag, direccion_base);
+                } else {
+                    log_error(memoria->logger, "Query %d: Error cargando bloque %d desde Storage", query_id, numero_pagina);
+                }
                 return false;
             }
-            
+
             memoria_cargar_pagina(memoria, file_tag, numero_pagina, contenido_storage, query_id, fd_storage);
             free(contenido_storage);
             
@@ -105,7 +111,7 @@ bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
 
         if (direccion_fisica == UINT32_MAX) {
             pthread_mutex_unlock(&memoria->mutex_memoria);
-            log_error(memoria->logger, "Query %d: Error: no se pudo mapear la dirección lógica %u después de cargar la página.", query_id, direccion_actual);
+            log_error(memoria->logger, "Query %d: Error: no se pudo mapear la dirección lógica %u después de cargar la página. Posible fallo en reemplazo de página con escritura pendiente", query_id, direccion_actual);
             return false;
         }
         
@@ -164,10 +170,16 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
             log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",  query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
             // Solicitar bloque al Storage
-            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id);
+            op_code_t error_code;
+            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id, &error_code);
             
             if (contenido_storage == NULL) {
-                log_error(memoria->logger, "Query %d: ERROR - No se pudo cargar bloque %d desde Storage", query_id, numero_pagina);
+                // Verificar tipo de error
+                if (error_code == LIMITE_EXCEDIDO) {
+                    log_error(memoria->logger, "Query %d: ERROR - Lectura fuera de límite en %s:%s (dirección %u)", query_id, file_tag->nombre_file, file_tag->tag, direccion_base);
+                } else {
+                    log_error(memoria->logger, "Query %d: ERROR - No se pudo cargar bloque %d desde Storage", query_id, numero_pagina);
+                }
                 free(buffer);
                 return NULL;
             }
@@ -177,6 +189,13 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
             
             pthread_mutex_lock(&memoria->mutex_memoria);
             direccion_fisica = memoria_traducir_direccion(memoria, file_tag, direccion_actual, query_id);
+        }
+
+        if (direccion_fisica == UINT32_MAX) {
+            pthread_mutex_unlock(&memoria->mutex_memoria);
+            log_error(memoria->logger, "Query %d: Error: no se pudo mapear la dirección lógica %u después de cargar la página.", query_id, direccion_actual);
+            free(buffer);
+            return NULL;
         }
         
         uint32_t bytes_en_pagina = memoria->tam_pagina - (direccion_actual % memoria->tam_pagina);
@@ -262,6 +281,15 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
         } else { // CLOCK-M
             numero_marco = memoria_reemplazar_clock_m(memoria, query_id, fd_storage);
         }
+
+        if (numero_marco == UINT32_MAX) {
+            log_error(memoria->logger, "Query %d: ERROR - No se pudo realizar reemplazo de página. No es posible cargar bloque %d de %s:%s", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+            pthread_mutex_unlock(&memoria->mutex_memoria);
+            // El caller deberá detectar que la página no se cargó
+            // (verificando que presente = false)
+            return;
+        }
+
         marco = memoria->marcos[numero_marco];
     } else {
         numero_marco = marco->numero_marco;
@@ -373,9 +401,15 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, i
     // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
     log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (LRU)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
     
-    // Si está modificada, debería escribirse en storage antes de liberar
+    // Si está modificada, escribimos en Storage antes de liberar
     if (pagina_victima != NULL && pagina_victima->modificada) {
-        escribir_pagina_modificada_storage(memoria, marco, pagina_victima, query_id, fd_storage, memoria->logger);
+        bool escritura_exitosa = escribir_pagina_modificada_storage(memoria, marco, pagina_victima, query_id, fd_storage, memoria->logger);
+
+        if (!escritura_exitosa) {
+            // ERROR: No se pudo escribir la página modificada
+            log_error(memoria->logger, "Query %d: ERROR - No se pudo persistir página modificada antes de reemplazo. Se perderían datos. Abortando operación de memoria.", query_id);
+            return UINT32_MAX;
+        }
     }
     
     // Liberar marco
@@ -481,8 +515,14 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
                             log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 2: R=0, M=1)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
                             
-                            escribir_pagina_modificada_storage(memoria, marco, pagina, query_id, fd_storage, memoria->logger);
-                                               
+                            bool escritura_exitosa = escribir_pagina_modificada_storage(memoria, marco, pagina, query_id, fd_storage, memoria->logger);
+
+                            if (!escritura_exitosa) {
+                                // ERROR: No se pudo escribir la página modificada
+                                log_error(memoria->logger, "Query %d: ERROR - No se pudo persistir página modificada antes de reemplazo. Se perderían datos. Abortando operación de memoria.", query_id);
+                                return UINT32_MAX;  // Señal de error
+                            }
+
                             uint32_t victima = memoria->clock_puntero;
                             
                             // Liberar la página
@@ -515,15 +555,13 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
     }
 }
 
-void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger) {
+bool escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger) {
 
-    if (!pagina->modificada) return;
+    if (!pagina->modificada) return true;
     
     log_debug(logger, "Query %d: Escribiendo página modificada %s:%s/%d antes de reemplazo", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
     
-    // Llamar a solicitar_bloque_storage pero para WRITE (necesitas crear función similar)
-    // Por simplicidad, usar la misma lógica que enviar_write_bloque_storage
-    
+    // Armamos buffer para enviar al Storage
     uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(marco->file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(marco->file_tag->tag) + 1 + memoria->tam_pagina;
     
     t_buffer* buffer = buffer_create(buffer_size);
@@ -545,17 +583,29 @@ void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* mar
     enviar_paquete(logger, paquete, fd_storage);
     eliminar_paquete(paquete);
     
+    // Recibimos confirmación del Storage
     t_paquete* resp = recibir_paquete(logger, fd_storage);
 
-    if (!resp || resp->codigo_operacion != OPERATION_OK) {
-        log_error(logger, "Query %d: ERROR - Storage no pudo escribir página modificada en reemplazo", query_id);
-    } else {
-        log_info(logger, "Query %d: Página modificada %s:%s/%d escrita exitosamente en Storage", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+    if (!resp) {
+        log_error(logger, "Query %d: ERROR - Storage no respondió al escribir página modificada en reemplazo. Desconexión detectada.", query_id);
+        return false;
     }
-    if (resp) eliminar_paquete(resp);
+
+    if (resp->codigo_operacion != OPERATION_OK) {
+        log_error(logger, "Query %d: ERROR - Storage no pudo escribir página modificada en reemplazo", query_id);
+        eliminar_paquete(resp);
+        return false;
+    }
     
+    log_info(logger, "Query %d: Página modificada %s:%s/%d escrita exitosamente en Storage", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+
+    eliminar_paquete(resp);
+    
+    // Marcamos como no modificada si la escritura fue exitosa
     pagina->modificada = false;
     pagina->modificacion = 0;
+
+    return true;
 }
 
 // ===================== AUXILIARES ====================
@@ -605,7 +655,7 @@ void memoria_aplicar_retardo(t_memoria_interna* memoria) {
     usleep(memoria->retardo_memoria * 1000);
 }
 
-void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id) {
+void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id, op_code_t* error_code) {
     
     log_info(logger, "Query %d: Solicitando bloque %d de %s:%s al Storage", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
     
@@ -626,13 +676,19 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     enviar_paquete(logger, paquete, fd_storage);
     eliminar_paquete(paquete);
     
-    // Recibir READ_RESPONSE del Storage
+    // Recibir respuesta del Storage
     t_paquete* respuesta = recibir_paquete(logger, fd_storage);
     if (respuesta == NULL) {
         log_error(logger, "Query %d: Storage no respondió al solicitar bloque %d de %s:%s. Desconexión detectada.", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
         return NULL;
     }
     
+    if (respuesta->codigo_operacion == LIMITE_EXCEDIDO) {
+        log_error(logger, "Query %d: Storage informó lectura fuera de límite para bloque %d de %s:%s", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        eliminar_paquete(respuesta);
+        return NULL;
+    }
+
     if (respuesta->codigo_operacion != READ_RESPONSE) {
         log_error(logger, "Query %d: Storage devolvió error (op_code=%d) al leer bloque %d de %s:%s", query_id, respuesta->codigo_operacion, numero_pagina, file_tag->nombre_file, file_tag->tag);
         eliminar_paquete(respuesta);

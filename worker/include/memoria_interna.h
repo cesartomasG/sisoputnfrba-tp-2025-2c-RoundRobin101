@@ -89,12 +89,12 @@ char* file_tag_to_string(t_file_tag* file_tag);
 // ==================== FUNCIONES DE ALGORITMOS DE REEMPLAZO ====================
 uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage);
 uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage);
-void escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger);
+bool escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger);
 
 // ==================== FUNCIONES AUXILIARES ====================
 void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t query_id);
 t_marco* memoria_obtener_marco_libre(t_memoria_interna* memoria);
 void memoria_aplicar_retardo(t_memoria_interna* memoria);
-void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id);
+void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id, op_code_t* error_code);
 
 #endif /* MEMORIA_INTERNA_H_ */
