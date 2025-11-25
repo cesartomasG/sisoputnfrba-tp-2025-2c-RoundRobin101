@@ -480,11 +480,28 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
 }
 
 int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
+    // Validación inicial del paquete
+    if (!paquete || !paquete->buffer || !paquete->buffer->stream) {
+        log_error(logger, "## READ: Paquete inválido recibido (NULL)");
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        return -1;
+    }
+    
     // Deserializar PRIMERO para conocer file:tag
     int offset = 0;
     uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
     char* file = buffer_read_string(paquete->buffer, &offset);
     char* tag = buffer_read_string(paquete->buffer, &offset);
+    
+    // Validar que file y tag no sean NULL
+    if (!file || !tag) {
+        log_error(logger, "## Query %u - READ: file o tag NULL después de deserializar", query_id);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        if (file) free(file);
+        if (tag) free(tag);
+        return -1;
+    }
+    
     uint32_t direccion_base = buffer_read_uint32(paquete->buffer, &offset); // bloque lógico
     uint32_t tamanio = buffer_read_uint32(paquete->buffer, &offset);
     
@@ -522,10 +539,29 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         return -1;
     }
     
+    // Validar que punto_montaje_global esté inicializado
+    if (!punto_montaje_global) {
+        log_error(logger, "## Query %u - punto_montaje_global es NULL (no inicializado)", query_id);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
+    
     // Leer contenido del bloque físico
     char ruta_bloque[PATH_MAX];
-    snprintf(ruta_bloque, sizeof(ruta_bloque), 
+    int snprintf_result = snprintf(ruta_bloque, sizeof(ruta_bloque), 
              "%s/%sblock%04d.dat", punto_montaje_global, DIR_PHYSICAL, bloque_fisico);
+    
+    if (snprintf_result < 0 || snprintf_result >= PATH_MAX) {
+        log_error(logger, "## Query %u - Error construyendo ruta del bloque (truncada o inválida)", query_id);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        free(file); free(tag);
+        return -1;
+    }
     
     int fd = open(ruta_bloque, O_RDONLY);
     if (fd == -1) {

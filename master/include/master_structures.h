@@ -30,6 +30,7 @@ typedef struct {
     int fd_worker;        // File descriptor de la conexión
     bool ocupado;
     t_pcb_query* pcb_actual;  // NULL si está libre, apunta al PCB en ejecución si está ocupado
+    pthread_t thread_id;      // ID del thread para poder cancelarlo si se desconecta
 } t_worker_info;
 
 typedef t_pcb_query* (*t_algoritmo_selector)(t_list* cola_ready);

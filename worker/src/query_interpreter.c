@@ -490,7 +490,7 @@ uint32_t query_desalojar(t_contexto_query* contexto) {
             log_debug(contexto->logger, "Query %d: Ejecutando FLUSH implícito para %s:%s antes de desalojo", contexto->query_id, tabla->file_tag->nombre_file, tabla->file_tag->tag);
             
             // Llamamos a la función
-            bool flush_exitoso = flush_file_tag(contexto, tabla->file_tag->nombre_file, tabla->file_tag->tag);
+            bool flush_exitoso = ejecutar_flush_file_tag(contexto, tabla->file_tag->nombre_file, tabla->file_tag->tag);
             
             if (!flush_exitoso) {
                 log_warning(contexto->logger, "Query %d: FLUSH implícito falló para %s:%s durante desalojo. Pueden haberse perdido cambios no persistidos.", contexto->query_id, tabla->file_tag->nombre_file, tabla->file_tag->tag);

@@ -1,12 +1,22 @@
-#include "master_globals.h"
-#include "master_structures.h"
 #ifndef PLANIFICADOR_H_
 #define PLANIFICADOR_H_
+
+#include <stdbool.h>
+#include <commons/log.h>
+#include "master_globals.h"
+#include "master_structures.h"
+
+// Estructura para parámetros del thread de monitoreo
+typedef struct {
+    t_log* logger;
+    int tiempo_aging_ms;
+    bool aging_habilitado;
+} t_monitor_params;
 
 t_pcb_query* planificador_fifo(t_list* cola_ready);
 t_pcb_query* planificador_prioridad(t_list* cola_ready);
 
-// Thread de aging automático
-void* thread_aging(void* arg);
+// Thread consolidado de monitoreo (aging + desconexiones)
+void* thread_monitor_master(void* arg);
 
 #endif // PLANIFICADOR_H_

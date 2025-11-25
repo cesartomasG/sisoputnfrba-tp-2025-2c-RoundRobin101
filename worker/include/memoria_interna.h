@@ -11,6 +11,7 @@
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include <commons/bitarray.h>
+#include <utils/protocolo.h>
 
 // Estructura para identificar el algoritmo de reemplazo
 typedef enum {

@@ -12,12 +12,13 @@ static t_worker_info* buscar_worker_info(int fd_worker) {
     return found;
 }
 
-void registrar_worker(t_log* logger, int fd_worker, int worker_id) {
+void registrar_worker(t_log* logger, int fd_worker, int worker_id, pthread_t thread_id) {
     t_worker_info* wi = malloc(sizeof(t_worker_info));
     wi->worker_id = worker_id;
     wi->fd_worker = fd_worker;
     wi->ocupado = false;
     wi->pcb_actual = NULL;
+    wi->thread_id = thread_id;
     pthread_mutex_lock(&MUTEX_WORKERS);
     list_add(WORKERS_CONECTADOS, wi);
     pthread_mutex_unlock(&MUTEX_WORKERS);
@@ -44,11 +45,12 @@ void solicitar_desalojo_a_worker(t_log* logger, int fd_worker) {
     send_valor_numerico(logger, fd_worker, DESALOJAR_QUERY, 0);
 }
 
-void manejar_worker(t_log* logger, int fd_cliente) {
+void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
     // Recibir el ID del worker que envía después del handshake
     t_paquete* paquete_id = recibir_paquete(logger, fd_cliente);
     if (paquete_id == NULL || paquete_id->codigo_operacion != WORKER) {
         log_error(logger, "Error: Se esperaba mensaje WORKER con ID del worker");
+        if (paquete_id != NULL) eliminar_paquete(paquete_id);
         liberar_conexion(logger, fd_cliente);
         return;
     }
@@ -56,8 +58,8 @@ void manejar_worker(t_log* logger, int fd_cliente) {
     int worker_id = recv_valor_numerico(logger, paquete_id);
     eliminar_paquete(paquete_id);
     
-    // Registrar el worker con su ID
-    registrar_worker(logger, fd_cliente, worker_id);
+    // Registrar el worker con su ID y thread_id
+    registrar_worker(logger, fd_cliente, worker_id, thread_id);
     
     // Log de conexión con cantidad de workers
     pthread_mutex_lock(&MUTEX_WORKERS);
@@ -137,6 +139,9 @@ void manejar_worker(t_log* logger, int fd_cliente) {
                 list_add(COLA_EXIT, pcb_a_ejecutar);
                 pthread_mutex_unlock(&MUTEX_COLA_EXIT);
                 
+                // Guardar worker_id ANTES de desregistrar (ya que wi será liberado)
+                int worker_id_guardado = wi ? wi->worker_id : -1;
+                
                 // Marcar worker como desregistrado y cerrar
                 if (wi) {
                     wi->ocupado = false;
@@ -150,8 +155,9 @@ void manejar_worker(t_log* logger, int fd_cliente) {
                 pthread_mutex_unlock(&MUTEX_WORKERS);
                 
                 log_info(logger, "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d", 
-                         wi ? wi->worker_id : -1, pcb_a_ejecutar->id_query, cantidad_workers);
+                         worker_id_guardado, pcb_a_ejecutar->id_query, cantidad_workers);
                 
+                liberar_conexion(logger, fd_cliente);
                 return; // terminar hilo del worker
             }
             

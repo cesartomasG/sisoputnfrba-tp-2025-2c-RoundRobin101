@@ -355,14 +355,14 @@ int ejecutar_worker(t_worker* worker){
     // Conectamos primero al Storage
     if(conexion_worker_storage(worker) < 0){
         log_error(worker->logger, "Error al conectar al Storage");
-        destruir_worker(worker);
+        // NO llamar destruir_worker aquí, lo hace el caller
         return EXIT_FAILURE;
     }
 
     // Conectamos al Master
     if(conexion_worker_master(worker) < 0){
         log_error(worker->logger, "Error al conectar al Master");
-        destruir_worker(worker);
+        // NO llamar destruir_worker aquí, lo hace el caller
         return EXIT_FAILURE;
     }
 

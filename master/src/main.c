@@ -37,10 +37,17 @@ pthread_mutex_t MUTEX_WORKERS;
 t_dictionary* MAP_FD_QC_TO_PCB = NULL;
 pthread_mutex_t MUTEX_MAP_QC;
 
+// Estructura para pasar información al thread de cliente
+typedef struct {
+    int fd_cliente;
+    pthread_t thread_id;
+} t_cliente_args;
 
 void* manejar_cliente(void* arg) {
-    int fd_cliente = *(int*)arg;
-    free(arg);
+    t_cliente_args* args = (t_cliente_args*)arg;
+    int fd_cliente = args->fd_cliente;
+    pthread_t thread_id = args->thread_id;
+    free(args);
 
     // El primer paquete que recibimos es el de identificación
     t_paquete* paquete_inicial = recibir_paquete(logger, fd_cliente);
@@ -61,7 +68,7 @@ void* manejar_cliente(void* arg) {
             
         case WORKER:
             eliminar_paquete(paquete_inicial);
-            manejar_worker(logger, fd_cliente);
+            manejar_worker(logger, fd_cliente, thread_id);
             break;
             
         default:
@@ -143,36 +150,35 @@ int main(int argc, char* argv[]) {
     COLA_EXIT = list_create();
     pthread_mutex_init(&MUTEX_COLA_EXIT, NULL);
 
-    // Lanzar thread de aging si el algoritmo es PRIORIDADES o AGING
-    pthread_t thread_aging_id;
-    if (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0) {
-        int* tiempo_aging_ptr = malloc(sizeof(int));
-        *tiempo_aging_ptr = atoi(tiempo_aging);
-        
-        if (pthread_create(&thread_aging_id, NULL, thread_aging, tiempo_aging_ptr) != 0) {
-            log_error(logger, "Error al crear thread de aging");
-            return 1;
-        }
-        pthread_detach(thread_aging_id);
-        log_debug(logger, "Thread de aging iniciado con intervalo de %d ms", *tiempo_aging_ptr);
-    }
-
-    // Lanzar thread monitor de desconexiones de Query_Control
-    pthread_t thread_monitor_qc;
-    if (pthread_create(&thread_monitor_qc, NULL, thread_monitor_qc_desconexiones, logger) != 0) {
-        log_error(logger, "Error al crear thread monitor de desconexiones QC");
+    // Lanzar thread de monitoreo master (consolidado: aging + desconexiones)
+    pthread_t thread_monitor_id;
+    t_monitor_params* params = malloc(sizeof(t_monitor_params));
+    params->logger = logger;
+    params->tiempo_aging_ms = atoi(tiempo_aging);
+    params->aging_habilitado = (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0);
+    
+    if (pthread_create(&thread_monitor_id, NULL, thread_monitor_master, params) != 0) {
+        log_error(logger, "Error al crear thread monitor master");
         return 1;
     }
-    pthread_detach(thread_monitor_qc);
+    pthread_detach(thread_monitor_id);
+    
+    if (params->aging_habilitado) {
+        log_debug(logger, "Thread monitor master iniciado con aging habilitado (intervalo: %d ms)", params->tiempo_aging_ms);
+    } else {
+        log_debug(logger, "Thread monitor master iniciado (aging deshabilitado)");
+    }
 
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);
         if (fd_cliente != -1) {
-            int* fd_ptr = malloc(sizeof(int));
-            *fd_ptr = fd_cliente;
-
             pthread_t thread;
-            pthread_create(&thread, NULL, manejar_cliente, fd_ptr);
+            t_cliente_args* args = malloc(sizeof(t_cliente_args));
+            args->fd_cliente = fd_cliente;
+            args->thread_id = thread;  // Se asignará después de pthread_create
+            
+            pthread_create(&thread, NULL, manejar_cliente, args);
+            args->thread_id = thread;  // Actualizar con el thread real
 
             pthread_detach(thread);
         } else{
