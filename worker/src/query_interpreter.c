@@ -485,18 +485,17 @@ uint32_t query_desalojar(t_contexto_query* contexto) {
                 break;
             }
         }
-        
+
         if (tiene_modificadas) {
-            // Creamos una instrucción FLUSH temporal
-            t_instruccion flush_inst;
-            flush_inst.tipo = FLUSH;
-            flush_inst.file_origen = tabla->file_tag->nombre_file;
-            flush_inst.tag_origen = tabla->file_tag->tag;
-            flush_inst.file_destino = NULL;
-            flush_inst.tag_destino = NULL;
-            flush_inst.contenido = NULL;
+            log_debug(contexto->logger, "Query %d: Ejecutando FLUSH implícito para %s:%s antes de desalojo", contexto->query_id, tabla->file_tag->nombre_file, tabla->file_tag->tag);
             
-            ejecutar_flush(contexto, &flush_inst);
+            // Llamamos a la función
+            bool flush_exitoso = flush_file_tag(contexto, tabla->file_tag->nombre_file, tabla->file_tag->tag);
+            
+            if (!flush_exitoso) {
+                log_warning(contexto->logger, "Query %d: FLUSH implícito falló para %s:%s durante desalojo. Pueden haberse perdido cambios no persistidos.", contexto->query_id, tabla->file_tag->nombre_file, tabla->file_tag->tag);
+                // No retornamos error aquí porque el desalojo debe continuar y el Master necesita recibir el PC actualizado
+            }
         }
     }
 
@@ -587,14 +586,19 @@ bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
 
 bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
     
-    log_info(ctx->logger, "Query %d: Ejecutando FLUSH para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+    return ejecutar_flush_file_tag(ctx, inst->file_origen, inst->tag_origen);
+}
+
+bool ejecutar_flush_file_tag(t_contexto_query* ctx, char* file, char* tag){
+
+    log_info(ctx->logger, "Query %d: Ejecutando FLUSH para %s:%s", ctx->query_id, file, tag);
     
     // Obtener tabla de páginas del File:Tag
-    t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
+    t_file_tag* file_tag = file_tag_crear(file, tag);
     t_tabla_paginas* tabla = memoria_obtener_tabla(ctx->memoria, file_tag);
     
     if (tabla == NULL) {
-        log_debug(ctx->logger, "Query %d: No existe tabla de páginas para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+        log_debug(ctx->logger, "Query %d: No existe tabla de páginas para %s:%s", ctx->query_id, file, tag);
         file_tag_destruir(file_tag);
         return true;
     }
@@ -605,7 +609,7 @@ bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
         if (pagina->presente && pagina->modificada) paginas_modificadas++;
     }
 
-    log_debug(ctx->logger, "Query %d: Se encontraron %d páginas modificadas en %s:%s", ctx->query_id, paginas_modificadas, inst->file_origen, inst->tag_origen);
+    log_debug(ctx->logger, "Query %d: Se encontraron %d páginas modificadas en %s:%s", ctx->query_id, paginas_modificadas, file, tag);
 
     // Recorrer todas las páginas y escribir las modificadas en Storage
     for (int i = 0; i < list_size(tabla->paginas); i++) {
@@ -616,9 +620,9 @@ bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
             uint32_t numero_marco = pagina->numero_marco;
             void* contenido = ctx->memoria->marcos[numero_marco]->contenido;
             
-            log_debug(ctx->logger, "Query %d: Persistiendo bloque %d de %s:%s (marco %d)", ctx->query_id, pagina->numero_pagina, inst->file_origen, inst->tag_origen, numero_marco);
+            log_debug(ctx->logger, "Query %d: Persistiendo bloque %d de %s:%s (marco %d)", ctx->query_id, pagina->numero_pagina, file, tag, numero_marco);
             
-            if(!enviar_write_bloque_storage(ctx->logger, ctx->fd_storage, ctx->query_id, inst->file_origen, inst->tag_origen, pagina->numero_pagina, ctx->memoria->tam_pagina, contenido)) {
+            if(!enviar_write_bloque_storage(ctx->logger, ctx->fd_storage, ctx->query_id, file, tag, pagina->numero_pagina, ctx->memoria->tam_pagina, contenido)) {
                 log_error(ctx->logger, "Query %d: La instrucción FLUSH falló al escribir bloque %d", ctx->query_id, pagina->numero_pagina);
                 file_tag_destruir(file_tag);
                 return false;
@@ -630,10 +634,11 @@ bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
         }
     }
     
-    log_info(ctx->logger, "Query %d: FLUSH completado exitosamente para %s:%s. %d bloques escritos.", ctx->query_id, inst->file_origen, inst->tag_origen, paginas_modificadas);
+    log_info(ctx->logger, "Query %d: FLUSH completado exitosamente para %s:%s. %d bloques escritos.", ctx->query_id, file, tag, paginas_modificadas);
     
     file_tag_destruir(file_tag);
     return true;
+
 }
 
 bool ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {

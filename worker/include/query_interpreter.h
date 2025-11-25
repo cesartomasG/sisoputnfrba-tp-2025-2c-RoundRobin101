@@ -74,6 +74,7 @@ bool ejecutar_read(t_contexto_query* ctx, t_instruccion* inst);
 bool ejecutar_tag(t_contexto_query* ctx, t_instruccion* inst);
 bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst);
 bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst);
+bool ejecutar_flush_file_tag(t_contexto_query* ctx, char* file, char* tag);
 bool ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst);
 bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst);
 
