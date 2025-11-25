@@ -227,7 +227,7 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
 
 // ==================== ENVIO DE INSTRUCCIONES AL STORAGE ====================
 
-bool enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
+op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
     
     log_info(logger, "Query %d: Enviando operación %s al Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     
@@ -243,18 +243,19 @@ bool enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t que
     t_paquete* resp = recibir_paquete(logger, conexion_storage);
     if (!resp) {
         log_error(logger, "## Query %d: Storage no respondió a operación %s para %s:%s. Desconexión detectada.", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
-        return false;
+        return OPERATION_ERROR;
     }
 
-    if (resp->codigo_operacion != OPERATION_OK) {
-        log_error(logger, "## Query %d: Storage devolvió ERROR (op_code = %d) en operación %s para %s:%s", query_id, resp->codigo_operacion, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
+    op_code_t resultado = resp->codigo_operacion;
+
+    if (resultado != OPERATION_OK) {
+        log_error(logger, "## Query %d: Storage devolvió ERROR (op_code = %d | %s) en operación %s para %s:%s", query_id, resultado, storage_error_to_string(resultado), operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
         eliminar_paquete(resp);
         return false;
     }
 
-    //log_info(logger, "## Query %d: Instrucción %s realizada exitosamente en Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     eliminar_paquete(resp);
-    return true;
+    return resultado;
 
 }
 
@@ -345,6 +346,7 @@ t_contexto_query* query_crear_contexto(uint32_t query_id, char* path_query, uint
     contexto->instrucciones = list_create();
     contexto->finalizada = false;
     contexto->desalojada = false;
+    contexto->codigo_error = OPERATION_OK;
     contexto->logger = logger;
     contexto->memoria = memoria;
     contexto->fd_master = fd_master;
@@ -507,7 +509,15 @@ uint32_t query_desalojar(t_contexto_query* contexto) {
 // ==================== EJECUCIÓN DE INSTRUCCIONES ====================
 
 bool ejecutar_create(t_contexto_query* ctx, t_instruccion* inst) {
-    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    
+    op_code_t resultado = enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    
+    if (resultado != OPERATION_OK) {
+        ctx->error_code = resultado;  // Guardamos el código de error
+        return false;
+    }
+    
+    return true;
 }
 
 bool ejecutar_truncate(t_contexto_query* ctx, t_instruccion* inst) {
@@ -520,13 +530,21 @@ bool ejecutar_truncate(t_contexto_query* ctx, t_instruccion* inst) {
                   ctx->memoria->tam_pagina,
                   inst->file_origen, 
                   inst->tag_origen);
+        ctx->codigo_error = OPERATION_ERROR;
         return false;
     }
 
     // Informamos que el tamaño es correcto
     log_debug(ctx->logger, "Query %d: Validación exitosa - Tamaño %u es múltiplo de %u", ctx->query_id, inst->tamanio, ctx->memoria->tam_pagina);
+
+    op_code_t resultado = enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
     
-    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    if (resultado != OPERATION_OK) {
+        ctx->codigo_error = resultado;
+        return false;
+    }
+    
+    return true;
 }
 
 bool ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
@@ -572,7 +590,15 @@ bool ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
 }
 
 bool ejecutar_tag(t_contexto_query* ctx, t_instruccion* inst) {
-    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    
+    op_code_t resultado = enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    
+    if (resultado != OPERATION_OK) {
+        ctx->codigo_error = resultado;
+        return false;
+    }
+    
+    return true;
 }
 
 bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
@@ -581,7 +607,15 @@ bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
     if (!ejecutar_flush(ctx, inst)) return false;
     
     // Luego enviamos COMMIT al Storage
-    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+
+    op_code_t resultado = enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    
+    if (resultado != OPERATION_OK) {
+        ctx->codigo_error = resultado;
+        return false;
+    }
+    
+    return true;
 }
 
 bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
@@ -649,7 +683,14 @@ bool ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {
     file_tag_destruir(file_tag);
     
     // Enviar DELETE al storage
-    return enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    op_code_t resultado = enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
+    
+    if (resultado != OPERATION_OK) {
+        ctx->codigo_error = resultado;
+        return false;
+    }
+    
+    return true;
 }
 
 bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
@@ -697,4 +738,23 @@ void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* t
     eliminar_paquete(paquete);
     
     log_trace(logger, "Lectura enviada al Master para Query %d", query_id);
+}
+
+const char* storage_error_to_string(op_code_t error_code){
+
+    switch (error_code) {
+        case FILE_NO_ENCONTRADO:
+            return "File/Tag inexistente";
+        case FILE_EXISTENTE:
+            return "File/Tag ya existe";
+        case ESPACIO_INSUFICIENTE:
+            return "Espacio insuficiente en Storage";
+        case ESCRITURA_NO_PERMITIDA:
+            return "Escritura no permitida (File:Tag COMMITED)";
+        case LIMITE_EXCEDIDO:
+            return "Lectura/escritura fuera de límite del File:Tag";
+        default:
+            return "Error desconocido del Storage";
+    }
+
 }

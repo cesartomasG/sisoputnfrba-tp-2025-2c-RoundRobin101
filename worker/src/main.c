@@ -193,6 +193,7 @@ void destruir_worker(t_worker* worker) {
     if (worker->estado) {
         if (worker->estado->path_query_pendiente) {
             free(worker->estado->path_query_pendiente);
+            worker->estado->path_query_pendiente = NULL;
         }
         pthread_mutex_destroy(&worker->estado->mutex);
         pthread_cond_destroy(&worker->estado->cond_pcb);
@@ -398,6 +399,23 @@ void worker_ejecutar_queries(t_worker* worker) {
         }
         
         if (!worker->ejecutando) {
+
+            if (worker->estado->hay_pcb_pendiente && worker->estado->path_query_pendiente) {
+                
+                log_warning(worker->logger, "Worker finalizando con PCB pendiente sin procesar. Query %d (%s) no será ejecutada.", worker->estado->query_id_pendiente, worker->estado->path_query_pendiente);
+                
+                 if (worker->master_socket >= 0) {
+                    // Enviar mensaje de error al Master
+                    // El Master deberá reenviar el PCB a otro Worker o finalizar con error
+                    send_valor_numerico(worker->logger, worker->master_socket, OPERATION_ERROR, worker->estado->query_id_pendiente);
+                }
+                
+                // Liberamos el path
+                free(worker->estado->path_query_pendiente);
+                worker->estado->path_query_pendiente = NULL;
+                worker->estado->hay_pcb_pendiente = false;
+            }
+
             pthread_mutex_unlock(&worker->estado->mutex);
             break;
         }
@@ -428,12 +446,22 @@ void worker_ejecutar_queries(t_worker* worker) {
             if (contexto->desalojada) {
                 // Query fue desalojada, enviar PC al Master
                 send_valor_numerico(worker->logger, worker->master_socket, PCB, contexto->pc);
+            } else if (contexto->codigo_error != OPERATION_OK) {
+                // Query finalizó con error, enviamos código de error al Master
+                log_error(worker->logger, "## Query %d: Finalizó con error - %s", query_id, storage_error_to_string(contexto->codigo_error));
+                
+                // Enviar error al Master
+                send_valor_numerico(worker->logger, worker->master_socket, contexto->codigo_error, query_id)
             } else {
                 // Query finalizó normalmente
                 send_valor_numerico(worker->logger, worker->master_socket, END, query_id);
             }
             
             query_destruir_contexto(contexto);
+        } else {
+            // Error al crear contexto (archivo no encontrado, etc.)
+            log_error(worker->logger, "## Query %d: Error al crear contexto", query_id);
+            send_valor_numerico(worker->logger, worker->master_socket, OPERATION_ERROR, query_id);
         }
         
         free(path_query);

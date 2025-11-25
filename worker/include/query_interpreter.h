@@ -37,6 +37,7 @@ typedef struct {
     t_list* instrucciones;
     bool finalizada;
     bool desalojada;
+    op_code_t codigo_error;
     t_log* logger;
     t_memoria_interna* memoria;
     int fd_master;
@@ -52,7 +53,7 @@ t_buffer* serializar_instruccion(t_instruccion* inst, uint32_t query_id);
 uint32_t calcular_tamanio_instruccion(t_instruccion* inst);
 
 // ==================== ENVIO DE INSTRUCCIONES ====================
-bool enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage);
+op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage);
 
 // ==================== DESTRUCCION DE INSTRUCCIONES ====================
 void instruccion_destruir(t_instruccion* inst);
@@ -83,5 +84,6 @@ void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* t
 
 // ==================== COMUNICACIÓN CON MÓDULO STORAGE ====================
 bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido);
+const char* storage_error_to_string(op_code_t error_code);
 
 #endif
