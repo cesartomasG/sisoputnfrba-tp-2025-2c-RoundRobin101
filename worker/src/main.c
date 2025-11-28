@@ -451,7 +451,7 @@ void worker_ejecutar_queries(t_worker* worker) {
                 log_error(worker->logger, "## Query %d: Finalizó con error - %s", query_id, storage_error_to_string(contexto->codigo_error));
                 
                 // Enviar error al Master
-                send_valor_numerico(worker->logger, worker->master_socket, contexto->codigo_error, query_id)
+                send_valor_numerico(worker->logger, worker->master_socket, contexto->codigo_error, query_id);
             } else {
                 // Query finalizó normalmente
                 send_valor_numerico(worker->logger, worker->master_socket, END, query_id);

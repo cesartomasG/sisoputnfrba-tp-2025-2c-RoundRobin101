@@ -513,7 +513,7 @@ bool ejecutar_create(t_contexto_query* ctx, t_instruccion* inst) {
     op_code_t resultado = enviar_instruccion_storage(ctx->logger, inst, ctx->query_id, ctx->fd_storage);
     
     if (resultado != OPERATION_OK) {
-        ctx->error_code = resultado;  // Guardamos el código de error
+        ctx->codigo_error = resultado;  // Guardamos el código de error
         return false;
     }
     
