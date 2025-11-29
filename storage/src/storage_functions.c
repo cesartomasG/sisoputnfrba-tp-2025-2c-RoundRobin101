@@ -728,7 +728,31 @@ static int leer_superblock(const char* base_path, int* block_size, int* total_bl
 
     *block_size = config_get_int_value(sb, "BLOCK_SIZE");
     int fs_size = config_get_int_value(sb, "FS_SIZE");
+
+    // Evitar división por cero
+    if (*block_size <= 0) {
+        log_error(logger, "BLOCK_SIZE inválido (%d). Debe ser mayor que 0.", *block_size);
+        config_destroy(sb);
+        return -1;
+    }
+    
+    if (fs_size <= 0) {
+        log_error(logger, "FS_SIZE inválido (%d). Debe ser mayor que 0.", fs_size);
+        config_destroy(sb);
+        return -1;
+    }
+    
+    if (fs_size % (*block_size) != 0) {
+        log_warning(logger, "FS_SIZE (%d) no es múltiplo de BLOCK_SIZE (%d). Se truncará.", fs_size, *block_size);
+    }
+
     *total_blocks = fs_size / (*block_size);
+
+    if (*total_blocks <= 0) {
+        log_error(logger, "Total de bloques inválido (%d). FS_SIZE debe ser mayor que BLOCK_SIZE.", *total_blocks);
+        config_destroy(sb);
+        return -1;
+    }
 
     log_trace(logger, "Superblock leído: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d", fs_size, *block_size, *total_blocks);
     config_destroy(sb);

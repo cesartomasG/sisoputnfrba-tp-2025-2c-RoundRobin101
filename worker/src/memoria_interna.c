@@ -35,7 +35,7 @@ t_memoria_interna* memoria_crear(uint32_t tam_memoria, uint32_t tam_pagina, uint
     
     pthread_mutex_init(&memoria->mutex_memoria, NULL);
     
-    log_info(logger, "Memoria Interna creada: %d bytes, %d marcos de %d bytes, algoritmo %d", tam_memoria, memoria->cantidad_marcos, tam_pagina, algoritmo_reemplazo);
+    log_info(logger, "Memoria Interna creada: %d bytes, %d marcos de %d bytes, algoritmo %s", tam_memoria, memoria->cantidad_marcos, tam_pagina, algoritmo_to_string(algoritmo_reemplazo));
     
     return memoria;
 }
@@ -117,6 +117,14 @@ bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
         
         uint32_t bytes_en_pagina = memoria->tam_pagina - (direccion_actual % memoria->tam_pagina);
         uint32_t bytes_a_escribir = (tamanio - bytes_escritos < bytes_en_pagina) ?  (tamanio - bytes_escritos) : bytes_en_pagina;
+
+        // Validar no escribir más allá de tam_pagina
+        if (bytes_a_escribir > memoria->tam_pagina) {
+            log_error(memoria->logger, "## Query %d - ERROR: bytes_a_escribir (%u) > tam_pagina (%u)", 
+                      query_id, bytes_a_escribir, memoria->tam_pagina);
+            pthread_mutex_unlock(&memoria->mutex_memoria);
+            return false;
+        }
         
         // Escribir en memoria
         memcpy((uint8_t*)memoria->espacio_usuario + direccion_fisica, (uint8_t*)contenido + bytes_escritos, bytes_a_escribir);
@@ -713,4 +721,12 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     eliminar_paquete(respuesta);
     
     return contenido;
+}
+
+const char* algoritmo_to_string(t_algoritmo_reemplazo alg) {
+    switch (alg) {
+        case LRU:   return "LRU";
+        case CLOCK_M: return "CLOCK-M";
+        default:    return "DESCONOCIDO";
+    }
 }

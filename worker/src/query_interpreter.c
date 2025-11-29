@@ -1,4 +1,5 @@
 #include "query_interpreter.h"
+// #include <storage_operations.h>
 
 
 // ==================== PARSEO DE INSTRUCCIONES ====================
@@ -263,6 +264,15 @@ op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_
 
 bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido) {
     
+    /*
+    // El Worker no debe enviar paquetes inválidos
+    extern int block_size;
+    
+    if (tamanio > (uint32_t)block_size) {
+        log_error(logger, "## Query %u - ERROR: Intento de enviar WRITE con tamaño (%u) mayor que block_size (%d)", query_id, tamanio, block_size);
+        return false;
+    }*/
+    
     log_info(logger, "Query %d: Escribiendo bloque %d de %s:%s en Storage (%u bytes)", query_id, numero_bloque, file, tag, tamanio);
     
     // Calcular tamaño del buffer
@@ -284,8 +294,13 @@ bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_i
     buffer_add_uint32(buffer, &offset, numero_bloque);  // Número de bloque lógico
     buffer_add_uint32(buffer, &offset, tamanio);        // Tamaño del contenido
     
-    // Agregar contenido binario (NO como string, con memcpy)
+    // Agregar contenido binario
     buffer->stream = realloc(buffer->stream, offset + tamanio);
+    if (!buffer->stream) {
+        log_error(logger, "## Query %u - Error en realloc del buffer de WRITE", query_id);
+        free(buffer);
+        return false;
+    }
     memcpy(buffer->stream + offset, contenido, tamanio);
     offset += tamanio;
     buffer->size = offset;

@@ -99,7 +99,7 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
 
         // Aquí la lógica para enviarle el PCB al worker
         // Enviar PCB completo (query_id, path, program_counter)
-        log_info(logger, "## Se envía la Query %d (%d) al Worker %d", 
+        log_info(logger, "## Se envía la Query %d (Prioridad: %d) al Worker %d", 
                  pcb_a_ejecutar->id_query, pcb_a_ejecutar->prioridad, wi ? wi->worker_id : -1);
         
         send_pcb(logger, fd_cliente, 
