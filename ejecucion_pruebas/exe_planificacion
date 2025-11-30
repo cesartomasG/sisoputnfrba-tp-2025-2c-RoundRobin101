@@ -5,7 +5,7 @@ PRIMERA PARTE
 Desde el .bin de cada módulo ejecutar:
 
 STORAGE:
-./storage ../../configs/prueba_planificacion/storage.config
+valgrind --leak-check=full --track-origins=yes --show-leak-kinds=all ./storage ../../configs/prueba_planificacion/storage.config
 
 MASTER:
 ./master ../../configs/prueba_planificacion/master.config

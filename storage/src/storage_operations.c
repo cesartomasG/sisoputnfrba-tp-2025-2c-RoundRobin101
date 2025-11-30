@@ -706,6 +706,16 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         free(tag);
         return -1;
     }
+
+    if (direccion_base >= meta->cantidad_bloques) {
+        log_error(logger, "## Query %u - READ fuera de rango: bloque %u >= cantidad_bloques %d para %s:%s", query_id, direccion_base, meta->cantidad_bloques, file, tag);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, LIMITE_EXCEDIDO);
+        free(file);
+        free(tag);
+        return -1;
+    }
     
     int bloque_fisico = meta->bloques[direccion_base];
     
@@ -759,10 +769,111 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         free(tag);
         return -1;
     }
+
+    // Verificar tamaño real del archivo
+    struct stat st;
+    if (fstat(fd, &st) == -1) {
+        log_error(logger, "## Query %u - Error en fstat del bloque físico %d: %s", query_id, bloque_fisico, strerror(errno));
+        close(fd);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
+        free(file);
+        free(tag);
+        return -1;
+    }
+    
+    if (st.st_size != block_size) {
+        log_error(logger, "## Query %u - Bloque físico %d tiene tamaño incorrecto: %ld bytes (esperado: %d)", query_id, bloque_fisico, st.st_size, block_size);
+        close(fd);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
+        free(file);
+        free(tag);
+        return -1;
+    }
     
     // Aplicar retardo de acceso a bloque
     usleep(retardo_acceso_bloque_global);
+
+    // Leer contenido (siempre block_size completo)
+    void* contenido = malloc(block_size);
+    if (!contenido) {
+        log_error(logger, "## Query %u - Error alocando memoria para lectura", query_id);
+        close(fd);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
+        free(file); 
+        free(tag);
+        return -1;
+    }
     
+    ssize_t leidos = read(fd, contenido, block_size);
+    close(fd);
+    
+    if (leidos != block_size) {
+        log_error(logger, "## Query %u - Lectura incompleta del bloque físico %d: %zd/%d bytes", query_id, bloque_fisico, leidos, block_size);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        free(contenido);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
+        free(file);
+        free(tag);
+        return -1;
+    }
+    
+    // ✅ Determinar cuántos bytes enviar al Worker (puede ser menos que block_size)
+    size_t bytes_a_enviar = (tamanio > (uint32_t)block_size) ? block_size : tamanio;
+    
+    // Construir READ_RESPONSE
+    int buffer_size = sizeof(uint32_t) +                       // query_id
+                      sizeof(uint32_t) + strlen(file) + 1 +    // file
+                      sizeof(uint32_t) + strlen(tag) + 1 +     // tag
+                      sizeof(uint32_t) +                       // tamanio
+                      bytes_a_enviar;                          // contenido
+    
+    t_buffer* resp_buffer = buffer_create(buffer_size);
+    int resp_offset = 0;
+    buffer_add_uint32(resp_buffer, &resp_offset, query_id);
+    buffer_add_string(resp_buffer, &resp_offset, file);
+    buffer_add_string(resp_buffer, &resp_offset, tag);
+    buffer_add_uint32(resp_buffer, &resp_offset, bytes_a_enviar);
+    
+    // Copiar solo los bytes solicitados
+    void* new_stream = realloc(resp_buffer->stream, resp_offset + bytes_a_enviar);
+    if (!new_stream) {
+        log_error(logger, "## Query %u - Error en realloc del buffer de respuesta", query_id);
+        storage_release_file_tag_lock(file, tag, lock);
+        metadata_destruir(meta);
+        free(contenido);
+        free(resp_buffer->stream);
+        free(resp_buffer);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
+        free(file); 
+        free(tag);
+        return -1;
+    }
+    resp_buffer->stream = new_stream;
+    memcpy(resp_buffer->stream + resp_offset, contenido, bytes_a_enviar);
+    resp_offset += bytes_a_enviar;
+    resp_buffer->size = resp_offset;
+    
+    t_paquete* resp_paquete = crear_paquete(READ_RESPONSE, resp_buffer);
+    enviar_paquete(logger, resp_paquete, socket_cliente);
+    eliminar_paquete(resp_paquete);
+    
+    log_info(logger, "##%u - Bloque Lógico Leído %s:%s - Número de Bloque: %u", query_id, file, tag, direccion_base);
+    
+    storage_release_file_tag_lock(file, tag, lock);
+    metadata_destruir(meta);
+    free(contenido);
+    free(file);
+    free(tag);
+    return 0;
+
+    /*
     // Leer hasta block_size o tamanio solicitado
     size_t bytes_a_leer = (tamanio > block_size) ? block_size : tamanio;
     void* contenido = malloc(bytes_a_leer);
@@ -837,6 +948,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     free(file);
     free(tag);
     return 0;
+    */
 }
 
 int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
