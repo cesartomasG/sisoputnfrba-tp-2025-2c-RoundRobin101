@@ -90,7 +90,7 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     // Validar nombres de file y tag (antes de lockear)
     if (!validar_nombre(file, logger) || !validar_nombre(tag, logger)) {
         log_error(logger, "## Query %u - CREATE rechazado: nombre inválido", query_id);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -108,7 +108,7 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     if (stat(ruta_dest, &sttmp) == 0) {
         log_warning(logger, "## Query %u - CREATE falla: destino ya existe %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_EXISTENTE);
         free(file); free(tag);
         return -1;
     }
@@ -122,7 +122,7 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
         log_error(logger, "## Query %u - Falla alloc rutas CREATE", query_id);
         free(ruta_file); free(ruta_tag); free(ruta_logical);
         storage_release_file_tag_lock(file, tag, lock);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -140,7 +140,7 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
     if (metadata_escribir(punto_montaje_global, file, tag, &meta, logger) == -1) {
         log_error(logger, "## Query %u - Error escribiendo metadata para %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file);
         free(tag);
         free(meta.estado);
@@ -182,7 +182,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
     if (!meta) {
         log_error(logger, "## Query %u - No se pudo leer metadata de %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
         free(file);
         free(tag);
         return -1;
@@ -193,7 +193,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
         log_error(logger, "## Query %u - TRUNCATE rechazado, estado=COMMITED %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, ESCRITURA_NO_PERMITIDA);
         free(file); free(tag);
         return -1;
     }
@@ -208,7 +208,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
         if (!nuevos) {
             log_error(logger, "## Query %u - Error alocando memoria para la expansión de bloques", query_id);
             metadata_destruir(meta);
-            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
             free(file); free(tag);
             return -1;
         }
@@ -292,7 +292,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
     void* contenido = malloc(tamanio_contenido);
     if (!contenido) {
         log_error(logger, "## Query %u - Error allocating memory for WRITE content", query_id);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file);
         free(tag);
         return -1;
@@ -314,7 +314,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
     if (!meta) {
         log_error(logger, "## Query %u - No se pudo leer metadata de %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
         free(file);
         free(tag);
         free(contenido);
@@ -326,7 +326,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
         log_error(logger, "## Query %u - WRITE rechazado, estado=COMMITED %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, ESCRITURA_NO_PERMITIDA);
         free(file); free(tag); free(contenido);
         return -1;
     }
@@ -336,7 +336,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
         log_error(logger, "## Query %u - WRITE fuera de rango (bloque %u, cantidad_bloques=%d) %s:%s", query_id, direccion_base, meta->cantidad_bloques, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, LIMITE_EXCEDIDO);
         free(file); free(tag); free(contenido);
         return -1;
     }
@@ -347,7 +347,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
         log_error(logger, "## Query %u - Error alocando memoria para buffer_block", query_id);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag); free(contenido);
         return -1;
     }
@@ -385,7 +385,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
                 log_error(logger, "## Query %u - No hay bloques libres (COW)", query_id);
                 storage_release_file_tag_lock(file, tag, lock);
                 metadata_destruir(meta);
-                enviar_tipo_cliente(logger, socket_cliente, INVALID);
+                enviar_tipo_cliente(logger, socket_cliente, ESPACIO_INSUFICIENTE);
                 free(file); free(tag); free(contenido); free(buffer_block); if (md5_full) free(md5_full);
                 return -1;
             }
@@ -405,7 +405,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
                       query_id, bloque_fisico, total_blocks - 1);
             storage_release_file_tag_lock(file, tag, lock);
             metadata_destruir(meta);
-            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
             free(file); free(tag); free(contenido); free(buffer_block); 
             if (md5_full) free(md5_full);
             return -1;
@@ -421,7 +421,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
             log_error(logger, "## Query %u - Error abriendo bloque físico %d: %s", query_id, bloque_fisico, strerror(errno));
             storage_release_file_tag_lock(file, tag, lock);
             metadata_destruir(meta);
-            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
             free(file); free(tag); free(contenido); free(buffer_block); if (md5_full) free(md5_full);
             return -1;
         }
@@ -434,7 +434,7 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete) 
             close(fd);
             storage_release_file_tag_lock(file, tag, lock);
             metadata_destruir(meta);
-            enviar_tipo_cliente(logger, socket_cliente, INVALID);
+            enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
             free(file); free(tag); free(contenido); free(buffer_block); 
             if (md5_full) free(md5_full);
             return -1;
@@ -483,7 +483,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // Validación inicial del paquete
     if (!paquete || !paquete->buffer || !paquete->buffer->stream) {
         log_error(logger, "## READ: Paquete inválido recibido (NULL)");
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         return -1;
     }
     
@@ -496,7 +496,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // Validar que file y tag no sean NULL
     if (!file || !tag) {
         log_error(logger, "## Query %u - READ: file o tag NULL después de deserializar", query_id);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         if (file) free(file);
         if (tag) free(tag);
         return -1;
@@ -515,12 +515,20 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     
     // Leer metadata
     t_metadata* meta = metadata_leer(punto_montaje_global, file, tag, logger);
-    if (!meta || direccion_base >= meta->cantidad_bloques) {
+    if (!meta) {
+        log_error(logger, "## Query %u - READ falla: metadata inexistente %s:%s", query_id, file, tag);
+        storage_release_file_tag_lock(file, tag, lock);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
+        free(file);
+        free(tag);
+        return -1;
+    }
+    if (direccion_base >= meta->cantidad_bloques) {
         log_error(logger, "## Query %u - Bloque lógico %u fuera de rango para %s:%s", 
                   query_id, direccion_base, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
-        if (meta) metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        metadata_destruir(meta);
+        enviar_tipo_cliente(logger, socket_cliente, LIMITE_EXCEDIDO);
         free(file);
         free(tag);
         return -1;
@@ -534,7 +542,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
                   query_id, bloque_fisico, total_blocks - 1);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -544,7 +552,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         log_error(logger, "## Query %u - punto_montaje_global es NULL (no inicializado)", query_id);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -558,7 +566,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         log_error(logger, "## Query %u - Error construyendo ruta del bloque (truncada o inválida)", query_id);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -569,7 +577,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
                   query_id, bloque_fisico, strerror(errno));
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file);
         free(tag);
         return -1;
@@ -589,7 +597,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         close(fd);
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -601,7 +609,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         storage_release_file_tag_lock(file, tag, lock);
         metadata_destruir(meta);
         free(contenido);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file);
         free(tag);
         return -1;
@@ -630,7 +638,7 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         free(contenido);
         free(resp_buffer->stream);
         free(resp_buffer);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file); free(tag);
         return -1;
     }
@@ -694,7 +702,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     } else {
         // Mismo File:Tag (caso edge: TAG a sí mismo, rechazar)
         log_error(logger, "## Query %u - TAG rechazado: origen == destino %s:%s", query_id, file_origen, tag_origen);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_EXISTENTE);
         free(key_origen); free(key_destino);
         free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
         return -1;
@@ -712,7 +720,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
         // Liberar locks en orden inverso
         storage_release_file_tag_lock(file_second, tag_second, lock_second);
         storage_release_file_tag_lock(file_first, tag_first, lock_first);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
         free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
         return -1;
     }
@@ -726,7 +734,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
         metadata_destruir(meta_origen);
         storage_release_file_tag_lock(file_second, tag_second, lock_second);
         storage_release_file_tag_lock(file_first, tag_first, lock_first);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_EXISTENTE);
         free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
         return -1;
     }
@@ -742,7 +750,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
         metadata_destruir(meta_origen);
         storage_release_file_tag_lock(file_second, tag_second, lock_second);
         storage_release_file_tag_lock(file_first, tag_first, lock_first);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
         free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
         return -1;
     }
@@ -827,7 +835,7 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
     if (!meta) {
         log_error(logger, "##%u - No se pudo leer metadata en COMMIT %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
-        enviar_tipo_cliente(logger, socket_cliente, INVALID);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
         free(file); free(tag);
         return -1;
     }
@@ -939,6 +947,7 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
     
     // Leer metadata para obtener bloques a liberar
     t_metadata* meta = metadata_leer(punto_montaje_global, file, tag, logger);
+    bool meta_existe = (meta != NULL);
     if (meta) {
         for (int i=0;i<meta->cantidad_bloques;i++) {
             int bf = meta->bloques[i];
@@ -971,11 +980,15 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
         log_warning(logger, "## Query %u - No se pudo eliminar completamente '%s', pero continuamos", query_id, ruta_tag);
     }
     
-    log_info(logger, "##%u - Tag Eliminado %s:%s", query_id, file, tag);
-    
-    // Liberar lock granular
-    storage_release_file_tag_lock(file, tag, lock);
-    enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
+    if (meta_existe) {
+        log_info(logger, "##%u - Tag Eliminado %s:%s", query_id, file, tag);
+        storage_release_file_tag_lock(file, tag, lock);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
+    } else {
+        log_warning(logger, "##%u - DELETE: Tag inexistente %s:%s", query_id, file, tag);
+        storage_release_file_tag_lock(file, tag, lock);
+        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
+    }
     
     free(file);
     free(tag);

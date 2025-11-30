@@ -251,7 +251,7 @@ op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_
     if (resultado != OPERATION_OK) {
         log_error(logger, "## Query %d: Storage devolvió ERROR (op_code = %d | %s) en operación %s para %s:%s", query_id, resultado, storage_error_to_string(resultado), operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
         eliminar_paquete(resp);
-        return false;
+        return resultado; // Propagamos el código de error específico
     }
 
     eliminar_paquete(resp);
@@ -560,6 +560,7 @@ bool ejecutar_write(t_contexto_query* ctx, t_instruccion* inst) {
 
     if (!exito) {
         log_error(ctx->logger, "Query %d: Error al escribir en memoria para %s:%s", ctx->query_id, inst->file_origen, inst->tag_origen);
+        ctx->codigo_error = OPERATION_ERROR; // Propagar error genérico al Master
         return false;
     }
     
@@ -576,6 +577,7 @@ bool ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     
     if (contenido == NULL) {
         log_error(ctx->logger, "Query %d: Error al leer de memoria", ctx->query_id);
+        ctx->codigo_error = OPERATION_ERROR; // Propagar error genérico al Master
         file_tag_destruir(file_tag);
         return false;
     }

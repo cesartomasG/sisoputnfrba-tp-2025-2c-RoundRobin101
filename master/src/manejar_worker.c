@@ -170,7 +170,14 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
                 eliminar_paquete(paquete);
                 // Continuar esperando más mensajes
                 continue;
-            } else if (paquete->codigo_operacion == END || paquete->codigo_operacion == PCB) {
+            } else if (paquete->codigo_operacion == END || 
+                       paquete->codigo_operacion == PCB ||
+                       paquete->codigo_operacion == OPERATION_ERROR ||
+                       paquete->codigo_operacion == LIMITE_EXCEDIDO ||
+                       paquete->codigo_operacion == FILE_NO_ENCONTRADO ||
+                       paquete->codigo_operacion == FILE_EXISTENTE ||
+                       paquete->codigo_operacion == ESPACIO_INSUFICIENTE ||
+                       paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA) {
                 // Mensaje final: salir del loop para procesar
                 query_finalizada = true;
             } else {
@@ -194,7 +201,7 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             pthread_cond_signal(pcb_a_ejecutar->cond);
             pthread_mutex_unlock(pcb_a_ejecutar->mutex);
 
-            // Eliminamos el PCB de la cola EXEC
+            // Remover de EXEC y agregar a EXIT; marcar worker libre
             pthread_mutex_lock(&MUTEX_COLA_EXEC);
             int index = -1;
             for (int i = 0; i < list_size(COLA_EXEC); i++) {
@@ -205,12 +212,64 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             }
             pthread_mutex_unlock(&MUTEX_COLA_EXEC);
 
-            // Pasamos el proceso a EXIT
-            pthread_mutex_lock(&MUTEX_COLA_EXIT);    
+            pthread_mutex_lock(&MUTEX_COLA_EXIT);
             list_add(COLA_EXIT, pcb_a_ejecutar);
             pthread_mutex_unlock(&MUTEX_COLA_EXIT);
 
-            // Marcar worker libre
+            if (wi) {
+                wi->ocupado = false;
+                wi->pcb_actual = NULL;
+            }
+        } else if (paquete->codigo_operacion == OPERATION_ERROR ||
+                   paquete->codigo_operacion == LIMITE_EXCEDIDO ||
+                   paquete->codigo_operacion == FILE_NO_ENCONTRADO ||
+                   paquete->codigo_operacion == FILE_EXISTENTE ||
+                   paquete->codigo_operacion == ESPACIO_INSUFICIENTE ||
+                   paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA) {
+            // Query finalizó con error
+            switch(paquete->codigo_operacion) {
+                case LIMITE_EXCEDIDO:
+                    log_error(logger, "## Query %d: ERROR - Lectura/Escritura fuera de límite (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                    break;
+                case FILE_NO_ENCONTRADO:
+                    log_error(logger, "## Query %d: ERROR - File/Tag no encontrado (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                    break;
+                case FILE_EXISTENTE:
+                    log_error(logger, "## Query %d: ERROR - File/Tag ya existe (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                    break;
+                case ESPACIO_INSUFICIENTE:
+                    log_error(logger, "## Query %d: ERROR - Espacio insuficiente en Storage (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                    break;
+                case ESCRITURA_NO_PERMITIDA:
+                    log_error(logger, "## Query %d: ERROR - Escritura no permitida (File:Tag COMMITED) (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                    break;
+                default:
+                    log_error(logger, "## Query %d: ERROR - Fallo de operación (op_code=%d) (Worker %d)", pcb_a_ejecutar->id_query, paquete->codigo_operacion, wi ? wi->worker_id : -1);
+                    break;
+            }
+
+            // Despertar al Query_Control con un marcador simple de error
+            pthread_mutex_lock(pcb_a_ejecutar->mutex);
+            if (pcb_a_ejecutar->result) free(pcb_a_ejecutar->result);
+            pcb_a_ejecutar->result = strdup("ERROR");
+            pthread_cond_signal(pcb_a_ejecutar->cond);
+            pthread_mutex_unlock(pcb_a_ejecutar->mutex);
+
+            // Remover de EXEC y agregar a EXIT; marcar worker libre
+            pthread_mutex_lock(&MUTEX_COLA_EXEC);
+            int index = -1;
+            for (int i = 0; i < list_size(COLA_EXEC); i++) {
+                if (list_get(COLA_EXEC, i) == pcb_a_ejecutar) { index = i; break; }
+            }
+            if (index != -1) {
+                list_remove(COLA_EXEC, index);
+            }
+            pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+
+            pthread_mutex_lock(&MUTEX_COLA_EXIT);
+            list_add(COLA_EXIT, pcb_a_ejecutar);
+            pthread_mutex_unlock(&MUTEX_COLA_EXIT);
+
             if (wi) {
                 wi->ocupado = false;
                 wi->pcb_actual = NULL;
