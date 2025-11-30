@@ -292,6 +292,9 @@ int conexion_worker_storage(t_worker* worker){
     // Realizamos handshake
     enviar_tipo_cliente(worker->logger, fd_storage, WORKER);
 
+    // Enviar Worker ID
+    // send_valor_numerico(worker->logger, fd_storage, WORKER, worker->worker_id);
+
     // Recibimos block_size de Storage
     t_paquete* paquete = recibir_paquete(worker->logger, fd_storage);
 
