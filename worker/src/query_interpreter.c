@@ -264,34 +264,32 @@ op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_
 
 bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido) {
     
-    /*
-    // El Worker no debe enviar paquetes inválidos
-    extern int block_size;
-    
-    if (tamanio > (uint32_t)block_size) {
-        log_error(logger, "## Query %u - ERROR: Intento de enviar WRITE con tamaño (%u) mayor que block_size (%d)", query_id, tamanio, block_size);
-        return false;
-    }*/
-    
     log_info(logger, "Query %d: Escribiendo bloque %d de %s:%s en Storage (%u bytes)", query_id, numero_bloque, file, tag, tamanio);
     
-    // Calcular tamaño del buffer
+    /*// Calcular tamaño del buffer
     // query_id (4) + tipo (4) + num_bloque (4) + tamanio (4) = 16 bytes
     // + file (4 + strlen + 1) + tag (4 + strlen + 1) + contenido (tamanio)
     uint32_t buffer_size = sizeof(uint32_t) * 4 +                           // query_id, tipo, num_bloque, tamanio
                           sizeof(uint32_t) + strlen(file) + 1 +              // file (length + string)
                           sizeof(uint32_t) + strlen(tag) + 1 +               // tag (length + string)
                           tamanio;                                            // contenido binario
-    
+    */
+
+    // Armamos tamaño buffer con query_id, file, tag, numero_bloque, tamanio, contenido
+    uint32_t buffer_size = sizeof(uint32_t) * 3 +                           // query_id, numero_bloque, tamanio
+                          sizeof(uint32_t) + strlen(file) + 1 +              
+                          sizeof(uint32_t) + strlen(tag) + 1 +               
+                          tamanio;
+
     t_buffer* buffer = buffer_create(buffer_size);
     int offset = 0;
     
     // Serializar campos básicos
     buffer_add_uint32(buffer, &offset, query_id);
-    buffer_add_uint32(buffer, &offset, WRITE);
+    // buffer_add_uint32(buffer, &offset, WRITE);
     buffer_add_string(buffer, &offset, file);
     buffer_add_string(buffer, &offset, tag);
-    buffer_add_uint32(buffer, &offset, numero_bloque);  // Número de bloque lógico
+    buffer_add_uint32(buffer, &offset, numero_bloque);  // direccion base
     buffer_add_uint32(buffer, &offset, tamanio);        // Tamaño del contenido
     
     // Agregar contenido binario

@@ -570,19 +570,39 @@ bool escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* mar
     log_debug(logger, "Query %d: Escribiendo página modificada %s:%s/%d antes de reemplazo", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
     
     // Armamos buffer para enviar al Storage
-    uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(marco->file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(marco->file_tag->tag) + 1 + memoria->tam_pagina;
+    // uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(marco->file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(marco->file_tag->tag) + 1 + memoria->tam_pagina;
     
+    // Armamos buffer con query_id, file, tag, direccion_base, tamanio_contenido, contenido
+    uint32_t buffer_size = sizeof(uint32_t) * 3 +                        // query_id, direccion_base, tamanio_contenido
+                          sizeof(uint32_t) + strlen(marco->file_tag->nombre_file) + 1 + 
+                          sizeof(uint32_t) + strlen(marco->file_tag->tag) + 1 + 
+                          memoria->tam_pagina;
+
     t_buffer* buffer = buffer_create(buffer_size);
     int offset = 0;
-    
+
+    /*
     buffer_add_uint32(buffer, &offset, query_id);
     buffer_add_uint32(buffer, &offset, WRITE);
     buffer_add_string(buffer, &offset, marco->file_tag->nombre_file);
     buffer_add_string(buffer, &offset, marco->file_tag->tag);
     buffer_add_uint32(buffer, &offset, marco->numero_pagina);
-    buffer_add_uint32(buffer, &offset, memoria->tam_pagina);
+    buffer_add_uint32(buffer, &offset, memoria->tam_pagina);*/
+
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_string(buffer, &offset, marco->file_tag->nombre_file);
+    buffer_add_string(buffer, &offset, marco->file_tag->tag);
+    buffer_add_uint32(buffer, &offset, marco->numero_pagina);           // direccion_base (número de bloque)
+    buffer_add_uint32(buffer, &offset, memoria->tam_pagina);            // tamanio_contenido
     
     buffer->stream = realloc(buffer->stream, offset + memoria->tam_pagina);
+
+    if (!buffer->stream) {
+        log_error(logger, "Query %d: Error en realloc del buffer para escribir página modificada", query_id);
+        free(buffer);
+        return false;
+    }
+
     memcpy(buffer->stream + offset, marco->contenido, memoria->tam_pagina);
     offset += memoria->tam_pagina;
     buffer->size = offset;
@@ -668,17 +688,30 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     log_info(logger, "Query %d: Solicitando bloque %d de %s:%s al Storage", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
     
     // Calcular tamaño del buffer
-    uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(file_tag->tag) + 1; // query_id, tipo, num_pag, tamanio
+    // uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(file_tag->tag) + 1; // query_id, tipo, num_pag, tamanio
     
+    // Calcular tamaño del buffer
+    // Storage espera: query_id, file, tag, direccion_base (bloque), tamanio
+    uint32_t buffer_size = sizeof(uint32_t) * 3 +                        // query_id, direccion_base, tamanio
+                          sizeof(uint32_t) + strlen(file_tag->nombre_file) + 1 +
+                          sizeof(uint32_t) + strlen(file_tag->tag) + 1;
+
     t_buffer* buffer = buffer_create(buffer_size);
     int offset = 0;
-    
+    /*
     buffer_add_uint32(buffer, &offset, query_id);
     buffer_add_uint32(buffer, &offset, READ);
     buffer_add_string(buffer, &offset, file_tag->nombre_file);
     buffer_add_string(buffer, &offset, file_tag->tag);
     buffer_add_uint32(buffer, &offset, numero_pagina);  // Número de bloque lógico
     buffer_add_uint32(buffer, &offset, tam_pagina);     // Tamaño completo del bloque
+    */
+
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_string(buffer, &offset, file_tag->nombre_file);
+    buffer_add_string(buffer, &offset, file_tag->tag);
+    buffer_add_uint32(buffer, &offset, numero_pagina);  // direccion_base (número de bloque)
+    buffer_add_uint32(buffer, &offset, tam_pagina);     // tamaño a leer
     
     t_paquete* paquete = crear_paquete(READ, buffer);
     enviar_paquete(logger, paquete, fd_storage);
@@ -688,17 +721,20 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     t_paquete* respuesta = recibir_paquete(logger, fd_storage);
     if (respuesta == NULL) {
         log_error(logger, "Query %d: Storage no respondió al solicitar bloque %d de %s:%s. Desconexión detectada.", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        if (error_code) *error_code = OPERATION_ERROR;
         return NULL;
     }
     
     if (respuesta->codigo_operacion == LIMITE_EXCEDIDO) {
         log_error(logger, "Query %d: Storage informó lectura fuera de límite para bloque %d de %s:%s", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        if (error_code) *error_code = LIMITE_EXCEDIDO;
         eliminar_paquete(respuesta);
         return NULL;
     }
 
     if (respuesta->codigo_operacion != READ_RESPONSE) {
         log_error(logger, "Query %d: Storage devolvió error (op_code=%d) al leer bloque %d de %s:%s", query_id, respuesta->codigo_operacion, numero_pagina, file_tag->nombre_file, file_tag->tag);
+        if (error_code) *error_code = respuesta->codigo_operacion;
         eliminar_paquete(respuesta);
         return NULL;
     }
@@ -712,10 +748,22 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     
     // Copiar contenido binario
     void* contenido = malloc(resp_tamanio);
+
+    if (!contenido) {
+        log_error(logger, "Query %d: Error alocando memoria para contenido del bloque", query_id);
+        free(resp_file);
+        free(resp_tag);
+        eliminar_paquete(respuesta);
+        if (error_code) *error_code = OPERATION_ERROR;
+        return NULL;
+    }
+
     memcpy(contenido, respuesta->buffer->stream + resp_offset, resp_tamanio);
     
     log_info(logger, "Query %d: Bloque %d de %s:%s recibido desde Storage (%u bytes)", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag, resp_tamanio);
     
+    if (error_code) *error_code = OPERATION_OK;
+
     free(resp_file);
     free(resp_tag);
     eliminar_paquete(respuesta);
