@@ -163,20 +163,26 @@ size_t storage_bitmap_bytes(void) { return g_bitmap_bytes; }
 
 void bitmap_set_bit(int block_num) {
     if (!g_bitmap_ptr) return;
+
     int byte_index = block_num / 8;
     int bit_offset = block_num % 8;
     unsigned char* bitmap = (unsigned char*)g_bitmap_ptr;
+
     bitmap[byte_index] |= (1 << bit_offset);
+
     // asegurar persistencia inmediata del bitmap
     msync(g_bitmap_ptr, g_bitmap_bytes, MS_SYNC);
 }
 
 void bitmap_clear_bit(int block_num) {
     if (!g_bitmap_ptr) return;
+
     int byte_index = block_num / 8;
     int bit_offset = block_num % 8;
     unsigned char* bitmap = (unsigned char*)g_bitmap_ptr;
+
     bitmap[byte_index] &= ~(1 << bit_offset);
+
     // asegurar persistencia inmediata del bitmap
     msync(g_bitmap_ptr, g_bitmap_bytes, MS_SYNC);
 }
@@ -203,9 +209,9 @@ int bitmap_find_first_free(void) {
 // Metadata de File:Tag
 
 t_metadata* metadata_leer(const char* punto_montaje, const char* file, const char* tag, t_log* logger) {
+    
     char ruta_metadata[PATH_MAX];
-    snprintf(ruta_metadata, sizeof(ruta_metadata), "%s/%s/%s/%s/metadata.config", 
-             punto_montaje, DIR_FILES, file, tag);
+    snprintf(ruta_metadata, sizeof(ruta_metadata), "%s/%s/%s/%s/metadata.config", punto_montaje, DIR_FILES, file, tag);
     
     t_config* config = config_create(ruta_metadata);
     if (!config) {
@@ -214,26 +220,38 @@ t_metadata* metadata_leer(const char* punto_montaje, const char* file, const cha
     }
     
     t_metadata* meta = malloc(sizeof(t_metadata));
+
+    if (!meta) {
+        config_destroy(config);
+        return NULL;
+    }
     
+    meta->tamanio = 0;
+    meta->estado = NULL;
+    meta->cantidad_bloques = 0;
+    meta->bloques = NULL;
+
     // Leer TAMANIO
     if (config_has_property(config, "TAMANIO")) {
         meta->tamanio = config_get_int_value(config, "TAMANIO");
-    } else {
-        meta->tamanio = 0;
     }
 
     // Leer ESTADO
     if (config_has_property(config, "ESTADO")) {
         char* estado_cfg = config_get_string_value(config, "ESTADO");
         meta->estado = strdup(estado_cfg);
+        if (!meta->estado) goto error;
     } else {
-        meta->estado = strdup("WORK_IN_PROGRESS"); // default si falta
+        meta->estado = strdup("WORK_IN_PROGRESS");
+        if (!meta->estado) goto error;
     }
     
     // Leer BLOQUES (formato: BLOQUES=[1,2,3] o BLOQUES=[])
     if (config_has_property(config, "BLOQUES")) {
         char* bloques_str = config_get_string_value(config, "BLOQUES");
         char** bloques_array = string_get_string_as_array(bloques_str);
+
+        if (!bloques_array) goto error;
         
         // Contar cantidad de bloques
         int count = 0;
@@ -242,22 +260,37 @@ t_metadata* metadata_leer(const char* punto_montaje, const char* file, const cha
         meta->cantidad_bloques = count;
         if (count > 0) {
             meta->bloques = malloc(sizeof(int) * count);
+
+            if (!meta->bloques) {
+                // liberar bloques_array antes de error
+                string_iterate_lines(bloques_array, (void*)free);
+                free(bloques_array);
+                goto error;
+            }
+
             for (int i = 0; i < count; i++) {
                 meta->bloques[i] = atoi(bloques_array[i]);
             }
-        } else {
-            meta->bloques = NULL;
         }
         
         string_iterate_lines(bloques_array, (void*)free);
         free(bloques_array);
-    } else {
-        meta->cantidad_bloques = 0;
-        meta->bloques = NULL;
     }
     
     config_destroy(config);
     return meta;
+
+    error:
+    // Limpieza completa
+    if (meta) {
+        free(meta->estado);
+        free(meta->bloques);
+        free(meta);
+    }
+    config_destroy(config);
+
+    log_error(logger, "Error al deserializar metadata de %s:%s", file, tag);
+    return NULL;
 }
 
 int metadata_escribir(const char* punto_montaje, const char* file, const char* tag, t_metadata* meta, t_log* logger) {
@@ -699,15 +732,17 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
         // Escribir en el HASH_INDEX_FILE
         snprintf(ruta, sizeof(ruta), "%s/%s", base_path, HASH_INDEX_FILE);
         hash = fopen(ruta, "a");
-        if (hash) {
-            fprintf(hash, "0=%s\n", md5_hex);
-            fclose(hash);
-            log_trace(logger, "Hash index actualizado para bloque 0: %s", md5_hex);
-        } else {
+        if (!hash) {
             log_error(logger, "Error abriendo %s para escribir hash: %s", ruta, strerror(errno));
+            free(md5_hex);
         }
-        free(md5_hex); // liberar memoria
+
+        fprintf(hash, "0=%s\n", md5_hex);
+        fclose(hash);
+        log_trace(logger, "Hash index actualizado para bloque 0: %s", md5_hex);
+        free(md5_hex);
     }
+
     free(ruta_initial); free(ruta_base); free(ruta_logical); free(ruta_logico0); free(ruta_metadata);
     return 0;
 }
@@ -718,6 +753,7 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
 static int leer_superblock(const char* base_path, int* block_size, int* total_blocks, t_log* logger) {
     char ruta[PATH_MAX];
     snprintf(ruta, sizeof(ruta), "%s/%s", base_path, SUPERBLOCK_FILE);
+    printf("RUTA GENERADA: '%s'\n", ruta);
 
     t_config* sb = config_create(ruta);
     if (!sb) {
@@ -727,7 +763,31 @@ static int leer_superblock(const char* base_path, int* block_size, int* total_bl
 
     *block_size = config_get_int_value(sb, "BLOCK_SIZE");
     int fs_size = config_get_int_value(sb, "FS_SIZE");
+
+    // Evitar división por cero
+    if (*block_size <= 0) {
+        log_error(logger, "BLOCK_SIZE inválido (%d). Debe ser mayor que 0.", *block_size);
+        config_destroy(sb);
+        return -1;
+    }
+    
+    if (fs_size <= 0) {
+        log_error(logger, "FS_SIZE inválido (%d). Debe ser mayor que 0.", fs_size);
+        config_destroy(sb);
+        return -1;
+    }
+    
+    if (fs_size % (*block_size) != 0) {
+        log_warning(logger, "FS_SIZE (%d) no es múltiplo de BLOCK_SIZE (%d). Se truncará.", fs_size, *block_size);
+    }
+
     *total_blocks = fs_size / (*block_size);
+
+    if (*total_blocks <= 0) {
+        log_error(logger, "Total de bloques inválido (%d). FS_SIZE debe ser mayor que BLOCK_SIZE.", *total_blocks);
+        config_destroy(sb);
+        return -1;
+    }
 
     log_trace(logger, "Superblock leído: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d", fs_size, *block_size, *total_blocks);
     config_destroy(sb);

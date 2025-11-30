@@ -48,6 +48,8 @@ void signal_handler_worker(int signum) {
         global_worker->estado->ejecutando_query = false;
         log_info(global_worker->logger, "Señal recibida, finalizando Worker...");
     }
+
+    exit(0);
 }
 
 // ==================== MAIN PRINCIPAL DEL WORKER ====================
@@ -290,6 +292,9 @@ int conexion_worker_storage(t_worker* worker){
     // Realizamos handshake
     enviar_tipo_cliente(worker->logger, fd_storage, WORKER);
 
+    // Enviar Worker ID
+    // send_valor_numerico(worker->logger, fd_storage, WORKER, worker->worker_id);
+
     // Recibimos block_size de Storage
     t_paquete* paquete = recibir_paquete(worker->logger, fd_storage);
 
@@ -462,6 +467,7 @@ void worker_ejecutar_queries(t_worker* worker) {
             // Error al crear contexto (archivo no encontrado, etc.)
             log_error(worker->logger, "## Query %d: Error al crear contexto", query_id);
             send_valor_numerico(worker->logger, worker->master_socket, OPERATION_ERROR, query_id);
+            return;
         }
         
         free(path_query);

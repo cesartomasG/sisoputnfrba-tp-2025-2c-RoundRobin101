@@ -21,7 +21,7 @@ void* manejar_cliente(void* arg) {
 
     // Enviar BLOCK_SIZE al Worker
     send_valor_numerico(logger, fd_cliente, BLOCK_SIZE, block_size);
-    
+
     // Recibir WORKER_ID del Worker
     t_paquete* paquete_handshake = recibir_paquete(logger, fd_cliente);
     if (paquete_handshake == NULL || paquete_handshake->codigo_operacion != WORKER) {
@@ -29,7 +29,7 @@ void* manejar_cliente(void* arg) {
         liberar_conexion(logger, fd_cliente);
         return NULL;
     }
-    
+
     int offset = 0;
     uint32_t worker_id = buffer_read_uint32(paquete_handshake->buffer, &offset);
     eliminar_paquete(paquete_handshake);

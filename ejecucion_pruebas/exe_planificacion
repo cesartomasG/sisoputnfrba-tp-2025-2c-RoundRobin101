@@ -1,0 +1,47 @@
+PRUEBA PLANIFICACIÓN
+
+PRIMERA PARTE
+
+Desde el .bin de cada módulo ejecutar:
+
+STORAGE:
+valgrind --leak-check=full --track-origins=yes --show-leak-kinds=all ./storage ../../configs/prueba_planificacion/storage.config
+
+MASTER:
+./master ../../configs/prueba_planificacion/master.config
+
+WORKER 1:
+./worker ../../configs/prueba_planificacion/worker1.config 1
+
+WORKER 2:
+./worker ../../configs/prueba_planificacion/worker2.config 2
+
+QUERY CONTROL:
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/FIFO_1 4
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/FIFO_2 3
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/FIFO_3 5
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/FIFO_4 1
+
+----------------------------------------------------------------------------------------------------------------------------
+
+SEGUNDA PARTE
+
+Desde el .bin de cada módulo ejecutar:
+
+STORAGE:
+./storage ../../configs/prueba_planificacion/storage2.config
+
+MASTER:
+./master ../../configs/prueba_planificacion/master2.config
+
+WORKER 1:
+./worker ../../configs/prueba_planificacion/worker1.config 1
+
+WORKER 2:
+./worker ../../configs/prueba_planificacion/worker2.config 2
+
+QUERY CONTROL:
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/AGING_1 4
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/AGING_2 3
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/AGING_3 5
+./query_control ../../configs/prueba_planificacion/querycontrol.config ../../pruebas/queries_planificacion/AGING_4 1

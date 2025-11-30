@@ -97,5 +97,6 @@ void memoria_liberar_marcos_file_tag(t_memoria_interna* memoria, t_file_tag* fil
 t_marco* memoria_obtener_marco_libre(t_memoria_interna* memoria);
 void memoria_aplicar_retardo(t_memoria_interna* memoria);
 void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_tag, uint32_t numero_pagina, uint32_t tam_pagina, uint32_t query_id, op_code_t* error_code);
+const char* algoritmo_to_string(t_algoritmo_reemplazo alg);
 
 #endif /* MEMORIA_INTERNA_H_ */

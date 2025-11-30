@@ -69,7 +69,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     int cantidad_workers = list_size(WORKERS_CONECTADOS);
     pthread_mutex_unlock(&MUTEX_WORKERS);
     
-    log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d",
+    log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - ID asignado: %d. Nivel multiprocesamiento %d",
              pcb->path_archivo_query, pcb->prioridad, pcb->id_query, cantidad_workers);
 
     // 3.1 Registrar PCB en el diccionario para detectar desconexiones
@@ -120,7 +120,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
                 pthread_mutex_unlock(&MUTEX_WORKERS);
 
                 if (fd_worker_a_desalojar != -1) {
-                    log_debug(logger, "Desalojo proactivo: Query %d (prio %d) desalojará a Query %d (prio %d)",
+                    log_debug(logger, "Desalojo proactivo: Query %d (Prioridad: %d) desalojará a Query %d (Prioridad: %d)",
                               pcb->id_query, pcb->prioridad, peor_exec->id_query, peor_exec->prioridad);
                     solicitar_desalojo_a_worker(logger, fd_worker_a_desalojar);
                 }
