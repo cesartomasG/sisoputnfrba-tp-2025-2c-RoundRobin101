@@ -709,7 +709,7 @@ bool ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {
     return true;
 }
 
-bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
+bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) { 
     log_trace(ctx->logger, "Query %d: Ejecutando END", ctx->query_id);
 
     // LOG OBLIGATORIO - INSTRUCCIÓN REALIZADA

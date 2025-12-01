@@ -307,6 +307,11 @@ int conexion_worker_storage(t_worker* worker){
 
     worker->block_size = recv_valor_numerico(worker->logger, paquete);
     eliminar_paquete(paquete);
+    if (worker->block_size <= 0 || worker->config->tam_memoria % worker->block_size != 0) {
+        log_error(worker->logger, "Block size inválido recibido del Storage: %u bytes", worker->block_size);
+        close(fd_storage);
+        return -1;
+    }
 
     // Logueamos conexión exitosa
     log_info(worker->logger, "Conectado al Storage exitosamente. Block size: %u bytes", worker->block_size);
@@ -459,8 +464,7 @@ void worker_ejecutar_queries(t_worker* worker) {
                 send_valor_numerico(worker->logger, worker->master_socket, contexto->codigo_error, query_id);
             } else {
                 // Query finalizó normalmente
-                send_valor_numerico(worker->logger, worker->master_socket, END, query_id);
-            }
+            } 
             
             query_destruir_contexto(contexto);
         } else {

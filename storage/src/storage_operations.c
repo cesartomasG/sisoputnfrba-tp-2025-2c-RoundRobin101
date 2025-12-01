@@ -950,7 +950,15 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     char* tag_origen = buffer_read_string(paquete->buffer, &offset);
     char* file_destino = buffer_read_string(paquete->buffer, &offset);
     char* tag_destino = buffer_read_string(paquete->buffer, &offset);
-    
+
+    // Validar nombres de file y tag (antes de lockear)
+    if (!validar_nombre(file_origen, logger) || !validar_nombre(tag_origen, logger) || !validar_nombre(file_destino, logger) || !validar_nombre(tag_destino, logger)) {
+        log_error(logger, "## Query %u - CREATE rechazado: nombre inválido", query_id);
+        enviar_tipo_cliente(logger, socket_cliente, OPERATION_ERROR);
+        free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
+        return -1;
+    }
+
     log_info(logger, "## Query %u - TAG: %s:%s -> %s:%s", query_id, file_origen, tag_origen, file_destino, tag_destino);
 
     // Inicializamos
