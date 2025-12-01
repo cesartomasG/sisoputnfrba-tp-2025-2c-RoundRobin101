@@ -5,6 +5,7 @@
 // ==================== PARSEO DE INSTRUCCIONES ====================
 
 t_instruccion* parsear_instruccion(char* linea) {
+    
     if (linea == NULL || strlen(linea) == 0) return NULL;
     
     // Eliminar espacios y saltos de línea
@@ -230,7 +231,7 @@ uint32_t calcular_tamanio_instruccion(t_instruccion* inst) {
 
 op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_t query_id, int conexion_storage) {
     
-    log_info(logger, "Query %d: Enviando operación %s al Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
+    log_debug(logger, "Query %d: Enviando operación %s al Storage para %s:%s", query_id, operacion_to_string(inst->tipo), inst->file_origen, inst->tag_origen);
     
     // Serializamos la instrucción
     t_buffer* buffer = serializar_instruccion(inst, query_id);
@@ -710,14 +711,19 @@ bool ejecutar_delete(t_contexto_query* ctx, t_instruccion* inst) {
 
 bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst) {
     log_trace(ctx->logger, "Query %d: Ejecutando END", ctx->query_id);
-    
+
+    // LOG OBLIGATORIO - INSTRUCCIÓN REALIZADA
+    log_info(ctx->logger, "## Query %d: - Instrucción realizada: END", ctx->query_id);
+
+    log_info(ctx->logger, "## Query %d: Finalizada exitosamente", ctx->query_id);
+
     // Marcamos la query como finalizada
     ctx->finalizada = true;
     
     // Notificamos al Master que la query finalizó
     send_valor_numerico(ctx->logger, ctx->fd_master, END, ctx->query_id);
     
-    log_info(ctx->logger, "## Query %d: Finalizada exitosamente", ctx->query_id);
+    
 
     return true;
 }

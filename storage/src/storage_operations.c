@@ -600,8 +600,6 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete){
     // Guardar metadata actualizada
     metadata_escribir(punto_montaje_global, file, tag, meta, logger);
     
-    if (md5_full) free(md5_full);
-    
     log_info(logger, "##%u - Bloque Lógico Escrito %s:%s - Número de Bloque: %u", query_id, file, tag, direccion_base);
     
     // Liberar lock granular
@@ -996,7 +994,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     } else {
         // Mismo File:Tag (caso edge: TAG a sí mismo, rechazar)
         log_error(logger, "## Query %u - TAG rechazado: origen == destino %s:%s", query_id, file_origen, tag_origen);
-        enviar_tipo_cliente(logger, socket_cliente, FILE_INEXISTENTE);
+        enviar_tipo_cliente(logger, socket_cliente, INVALID);
         result = -1;
         goto cleanup;
     }
@@ -1278,6 +1276,7 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
     
     // Leer metadata para obtener bloques a liberar
     t_metadata* meta = metadata_leer(punto_montaje_global, file, tag, logger);
+    bool meta_existe = (meta != NULL);
 
     if (!meta) {
         log_error(logger, "## Query %u - DELETE rechazado: File:Tag %s:%s no existe", query_id, file, tag);

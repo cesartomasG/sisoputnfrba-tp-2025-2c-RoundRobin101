@@ -108,7 +108,7 @@ op_code_t identificar_operacion(const char* str) {
     if (strcmp(str, "COMMIT") == 0) return COMMIT;
     if (strcmp(str, "FLUSH") == 0) return FLUSH;
     if (strcmp(str, "DELETE") == 0) return DELETE;
-    if (strcmp(str, "END\n") == 0) return END;
+    if (strcmp(str, "END") == 0) return END;
     return INVALID;
 }
 

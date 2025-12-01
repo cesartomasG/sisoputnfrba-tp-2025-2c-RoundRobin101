@@ -485,6 +485,7 @@ int hash_index_remove(const char* punto_montaje, int bloque_fisico, t_log* logge
     for (int i=0;i<count;i++) {
         if (bloques[i]==bloque_fisico) {
             free(hashes[i]);
+            hashes[i]=NULL;
             continue; // skip
         }
         bloques[write_count]=bloques[i];
@@ -492,8 +493,11 @@ int hash_index_remove(const char* punto_montaje, int bloque_fisico, t_log* logge
         write_count++;
     }
     int r = escribir_hash_index(punto_montaje, logger, bloques, hashes, write_count);
-    // liberar solo los remanentes (los saltados ya free)
-    for (int i=write_count;i<count;i++) free(hashes[i]);
+    // liberar solo los remanentes NO movidos y NO NULL
+    for (int i = write_count; i < count; i++) {
+        if (hashes[i] != NULL)
+            free(hashes[i]);
+    }
     free(bloques); free(hashes);
     return r;
 }
