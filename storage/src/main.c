@@ -2,6 +2,10 @@
 #include "storage_functions.h"
 #include "storage_operations.h"
 #include <pthread.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <fcntl.h>
+#include <errno.h>
 #include <utils/conexiones.h>
 
 t_log* logger;
@@ -106,8 +110,38 @@ int main(int argc, char* argv[]) {
     log_debug(logger, "STORAGE iniciado en el puerto %s", puerto_escucha);
 
     // linea para crear la ruta storage con un superconfig de ejemplo
-    // mkdir /home/utnso/storage && echo -e "FS_SIZE=4096\nBLOCK_SIZE=128" > /home/utnso/storage/superblock.config
+    // mkdir /home/utnso/storage && echo -e "FS_SIZE=65536\nBLOCK_SIZE=16" > /home/utnso/storage/superblock.config
     
+    // Crear estructura mínima de storage si no existe
+    //TODO: Poner FS_SIZE y BLOCK_SIZE en variables globales
+    char superblock_path[512];
+    const char *superblock_config = "FS_SIZE=65536\nBLOCK_SIZE=16\n";
+    snprintf(superblock_path, sizeof(superblock_path), "%s/%s", punto_montaje, SUPERBLOCK_FILE);
+
+    // Crear directorio
+    if (mkdir(punto_montaje, 0777) == 0) {
+        log_info(logger, "Directorio creado: %s", punto_montaje);
+    } else {
+        if (errno != EEXIST) { 
+            log_error(logger, "No se pudo crear el directorio '%s': %s", punto_montaje, strerror(errno)); 
+            return EXIT_FAILURE;
+        }
+    }
+    // Crear/abrir archivo
+    int superblock_fd = open(superblock_path, O_CREAT | O_RDWR | O_TRUNC, 0666);
+    if (superblock_fd == -1) {
+        log_error(logger, "No se pudo abrir el archivo '%s': %s", superblock_path, strerror(errno));
+    } else {
+        // Escribir contenido
+        if (write(superblock_fd, superblock_config, strlen(superblock_config)) == -1) {
+            log_error(logger, "No se pudo escribir en el archivo '%s': %s", superblock_path, strerror(errno));
+        } else {
+            log_info(logger, "Archivo creado: %s", SUPERBLOCK_FILE);
+        }
+        close(superblock_fd);
+    }
+
+
     if (inicializar_storage(punto_montaje, fresh_start, logger, &block_size, &total_blocks)==-1){
         log_error(logger, "Fallo el montaje.");
         terminar_programa(socket_escucha, logger, config);
@@ -138,3 +172,4 @@ int main(int argc, char* argv[]) {
 
     return 0;
 }
+

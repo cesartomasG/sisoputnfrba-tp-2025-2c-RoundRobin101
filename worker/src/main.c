@@ -248,7 +248,7 @@ t_worker_config* cargar_worker_config(char* config_path){
     worker_config->puerto_storage   = strdup(config_get_string_value(config, "PUERTO_STORAGE"));
     worker_config->tam_memoria      = config_get_int_value(config, "TAM_MEMORIA");
     worker_config->retardo_memoria  = config_get_int_value(config, "RETARDO_MEMORIA");
-    worker_config->path_queries     = config_get_string_value(config, "PATH_QUERIES");
+    worker_config->path_queries     = strdup(config_get_string_value(config, "PATH_SCRIPTS"));
     worker_config->log_level        = strdup(config_get_string_value(config, "LOG_LEVEL"));
 
     char* algoritmo_str = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
@@ -512,11 +512,16 @@ void* worker_escuchar_master(void* arg) {
                 // Recibir información de la Query a ejecutar
                 int offset = 0;
                 uint32_t query_id = buffer_read_uint32(paquete->buffer, &offset);
-                char* path_query = buffer_read_string(paquete->buffer, &offset);
+                char* path_script = buffer_read_string(paquete->buffer, &offset);
                 uint32_t pc = buffer_read_uint32(paquete->buffer, &offset);
                 
                 log_trace(worker->logger, "Thread escuchador: recibido PCB Query %d", query_id);
-                
+
+                // Concatenamos el path_script con el path_queries
+                char* path_query = malloc(strlen(worker->config->path_queries) + 1 + strlen(path_script) + 1);
+                sprintf(path_query, "%s/%s", worker->config->path_queries, path_script);
+                free(path_script);
+
                 // Guardar en estado compartido
                 worker->estado->query_id_pendiente = query_id;
                 if (worker->estado->path_query_pendiente) {
