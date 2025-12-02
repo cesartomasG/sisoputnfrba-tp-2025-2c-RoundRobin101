@@ -83,37 +83,42 @@ if (paquete->codigo_operacion == READ_RESPONSE) {
 // Recibir información de lectura
 t_read_response* read_resp = recv_read_response(logger, paquete);
 
-if (read_resp != NULL) {
-// Convertir contenido a string (asumiendo que es texto)
-char* contenido_str = malloc(read_resp->tamanio + 1);
-memcpy(contenido_str, read_resp->contenido, read_resp->tamanio);
-contenido_str[read_resp->tamanio] = '\0';
+    if (read_resp != NULL) {
+        // Convertir contenido a string (asumiendo que es texto)
+        char* contenido_str = malloc(read_resp->tamanio + 1);
+        memcpy(contenido_str, read_resp->contenido, read_resp->tamanio);
+        contenido_str[read_resp->tamanio] = '\0';
 
-log_info(logger, "## Lectura realizada: File %s:%s, contenido: %s", 
-         read_resp->file, read_resp->tag, contenido_str);
+        log_info(logger, "## Lectura realizada: File %s:%s, contenido: %s", 
+                read_resp->file, read_resp->tag, contenido_str);
 
-free(contenido_str);
-free_read_response(read_resp);
-}
+        free(contenido_str);
+        free_read_response(read_resp);
+    }
 
-eliminar_paquete(paquete);
+    eliminar_paquete(paquete);  
 } 
 else if (paquete->codigo_operacion == QUERY_RESULT) {
-// Recibir resultado final
-resultado_final = recv_query_result(logger, paquete);
-query_finalizada = true;
-eliminar_paquete(paquete);
-}
-else {
-log_warning(logger, "Código de operación inesperado: %d", paquete->codigo_operacion);
-eliminar_paquete(paquete);
-}
+    // Recibir resultado final
+        resultado_final = recv_query_result(logger, paquete);
+        query_finalizada = true;
+        eliminar_paquete(paquete);
+    }
+    else {
+        log_warning(logger, "Código de operación inesperado: %d", paquete->codigo_operacion);
+        eliminar_paquete(paquete);
+    }
 }
 
 // Logear finalización de query
 if (resultado_final != NULL) {
-log_info(logger, "## Query Finalizada - %s", resultado_final);
-free(resultado_final);
+    if(strcmp(resultado_final, "Query finalizada exitosamente") == 0){
+        log_info(logger, "## Query Finalizada - %s", resultado_final);
+        free(resultado_final);
+    } else{
+        log_info(logger, "## Query Finalizada con error - %s", resultado_final);
+        free(resultado_final);
+    }
 } else {
 log_info(logger, "## Query Finalizada - Sin resultado");
 }

@@ -1,4 +1,5 @@
 #include "manejar_worker.h"
+#include <utils/protocolo.h>
 #include <string.h>
 
 static t_worker_info* buscar_worker_info(int fd_worker) {
@@ -251,7 +252,7 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             // Despertar al Query_Control con un marcador simple de error
             pthread_mutex_lock(pcb_a_ejecutar->mutex);
             if (pcb_a_ejecutar->result) free(pcb_a_ejecutar->result);
-            pcb_a_ejecutar->result = strdup("ERROR");
+            pcb_a_ejecutar->result = strdup(storage_error_to_string(paquete->codigo_operacion));
             pthread_cond_signal(pcb_a_ejecutar->cond);
             pthread_mutex_unlock(pcb_a_ejecutar->mutex);
 

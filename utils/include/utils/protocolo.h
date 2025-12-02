@@ -51,6 +51,8 @@ typedef struct {
 // Identificar operación
 op_code_t identificar_operacion(const char* str_instruccion);
 const char* operacion_to_string(op_code_t tipo);
+const char* storage_error_to_string(op_code_t error_code);
+
 
 // Funciones para manipulación del buffer (serializar y deserializar)
 void buffer_add_uint32(t_buffer *buffer, int *offset, uint32_t data);

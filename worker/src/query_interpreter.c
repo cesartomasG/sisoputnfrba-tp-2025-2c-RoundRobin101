@@ -263,19 +263,10 @@ op_code_t enviar_instruccion_storage(t_log* logger, t_instruccion* inst, uint32_
 
 // ==================== ENVIO DE BLOQUE BINARIO AL STORAGE ====================
 
-bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido) {
+bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido, op_code_t* codigo_error) {
     
     log_info(logger, "Query %d: Escribiendo bloque %d de %s:%s en Storage (%u bytes)", query_id, numero_bloque, file, tag, tamanio);
     
-    /*// Calcular tamaño del buffer
-    // query_id (4) + tipo (4) + num_bloque (4) + tamanio (4) = 16 bytes
-    // + file (4 + strlen + 1) + tag (4 + strlen + 1) + contenido (tamanio)
-    uint32_t buffer_size = sizeof(uint32_t) * 4 +                           // query_id, tipo, num_bloque, tamanio
-                          sizeof(uint32_t) + strlen(file) + 1 +              // file (length + string)
-                          sizeof(uint32_t) + strlen(tag) + 1 +               // tag (length + string)
-                          tamanio;                                            // contenido binario
-    */
-
     // Armamos tamaño buffer con query_id, file, tag, numero_bloque, tamanio, contenido
     uint32_t buffer_size = sizeof(uint32_t) * 3 +                           // query_id, numero_bloque, tamanio
                           sizeof(uint32_t) + strlen(file) + 1 +              
@@ -311,19 +302,21 @@ bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_i
     
     // Recibir confirmación
     t_paquete* resp = recibir_paquete(logger, fd_storage);
-    
+
     if (!resp) {
         log_error(logger, "## Query %d: Storage no respondió al escribir bloque %d de %s:%s. Desconexión detectada.", query_id, numero_bloque, file, tag);
         return false;
     }
 
     if (resp->codigo_operacion == LIMITE_EXCEDIDO) {
+        *codigo_error = resp->codigo_operacion;
         log_error(logger, "## Query %d: ERROR - Escritura fuera de límite en %s:%s, bloque %d", query_id, file, tag, numero_bloque);
         eliminar_paquete(resp);
         return false;
     }
     
     if (resp->codigo_operacion != OPERATION_OK) {
+        *codigo_error = resp->codigo_operacion;
         log_error(logger, "## Query %d: Storage devolvió error (op_code=%d) al escribir bloque %d de %s:%s", query_id, resp->codigo_operacion, numero_bloque, file, tag);
         eliminar_paquete(resp);
         return false;
@@ -587,11 +580,10 @@ bool ejecutar_read(t_contexto_query* ctx, t_instruccion* inst) {
     t_file_tag* file_tag = file_tag_crear(inst->file_origen, inst->tag_origen);
     
     // Leer de memoria interna
-    void* contenido = memoria_leer(ctx->memoria, file_tag, inst->direccion_base, inst->tamanio, ctx->query_id, ctx->fd_storage);
+    void* contenido = memoria_leer(ctx->memoria, file_tag, inst->direccion_base, inst->tamanio, ctx->query_id, ctx->fd_storage, &ctx->codigo_error);
     
     if (contenido == NULL) {
         log_error(ctx->logger, "Query %d: Error al leer de memoria", ctx->query_id);
-        ctx->codigo_error = OPERATION_ERROR; // Propagar error genérico al Master
         file_tag_destruir(file_tag);
         return false;
     }
@@ -635,8 +627,7 @@ bool ejecutar_commit(t_contexto_query* ctx, t_instruccion* inst) {
 }
 
 bool ejecutar_flush(t_contexto_query* ctx, t_instruccion* inst) {
-    
-    return ejecutar_flush_file_tag(ctx, inst->file_origen, inst->tag_origen);
+    return ejecutar_flush_file_tag(ctx, inst->file_origen, inst->tag_origen);;
 }
 
 bool ejecutar_flush_file_tag(t_contexto_query* ctx, char* file, char* tag){
@@ -672,7 +663,7 @@ bool ejecutar_flush_file_tag(t_contexto_query* ctx, char* file, char* tag){
             
             log_debug(ctx->logger, "Query %d: Persistiendo bloque %d de %s:%s (marco %d)", ctx->query_id, pagina->numero_pagina, file, tag, numero_marco);
             
-            if(!enviar_write_bloque_storage(ctx->logger, ctx->fd_storage, ctx->query_id, file, tag, pagina->numero_pagina, ctx->memoria->tam_pagina, contenido)) {
+            if(!enviar_write_bloque_storage(ctx->logger, ctx->fd_storage, ctx->query_id, file, tag, pagina->numero_pagina, ctx->memoria->tam_pagina, contenido, &ctx->codigo_error)) {
                 log_error(ctx->logger, "Query %d: La instrucción FLUSH falló al escribir bloque %d", ctx->query_id, pagina->numero_pagina);
                 file_tag_destruir(file_tag);
                 return false;
@@ -761,21 +752,3 @@ void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* t
     log_trace(logger, "Lectura enviada al Master para Query %d", query_id);
 }
 
-const char* storage_error_to_string(op_code_t error_code){
-
-    switch (error_code) {
-        case FILE_NO_ENCONTRADO:
-            return "File/Tag inexistente";
-        case FILE_EXISTENTE:
-            return "File/Tag ya existe";
-        case ESPACIO_INSUFICIENTE:
-            return "Espacio insuficiente en Storage";
-        case ESCRITURA_NO_PERMITIDA:
-            return "Escritura no permitida (File:Tag COMMITED)";
-        case LIMITE_EXCEDIDO:
-            return "Lectura/escritura fuera de límite del File:Tag";
-        default:
-            return "Error desconocido del Storage";
-    }
-
-}

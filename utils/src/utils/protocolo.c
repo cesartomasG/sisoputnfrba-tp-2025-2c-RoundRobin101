@@ -127,3 +127,21 @@ const char* operacion_to_string(op_code_t tipo) {
     }
 }
 
+const char* storage_error_to_string(op_code_t error_code){
+
+    switch (error_code) {
+        case FILE_NO_ENCONTRADO:
+            return "File/Tag inexistente";
+        case FILE_EXISTENTE:
+            return "File/Tag ya existe";
+        case ESPACIO_INSUFICIENTE:
+            return "Espacio insuficiente en Storage";
+        case ESCRITURA_NO_PERMITIDA:
+            return "Escritura no permitida (File:Tag COMMITED)";
+        case LIMITE_EXCEDIDO:
+            return "Lectura/escritura fuera de límite del File:Tag";
+        default:
+            return "Error desconocido del Storage";
+    }
+
+}

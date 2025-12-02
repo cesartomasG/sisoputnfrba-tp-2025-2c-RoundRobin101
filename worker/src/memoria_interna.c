@@ -151,7 +151,7 @@ bool memoria_escribir(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t
     return true;
 }
 
-void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id, int fd_storage) {
+void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t direccion_base, uint32_t tamanio, uint32_t query_id, int fd_storage, op_code_t* codigo_error) {
     
     pthread_mutex_lock(&memoria->mutex_memoria);
     
@@ -178,12 +178,12 @@ void* memoria_leer(t_memoria_interna* memoria, t_file_tag* file_tag, uint32_t di
             log_info(memoria->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",  query_id, file_tag->nombre_file, file_tag->tag, numero_pagina);
             
             // Solicitar bloque al Storage
-            op_code_t error_code;
-            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id, &error_code);
+            void* contenido_storage = solicitar_bloque_storage(memoria->logger, fd_storage, file_tag, numero_pagina, memoria->tam_pagina, query_id, codigo_error);
             
             if (contenido_storage == NULL) {
+
                 // Verificar tipo de error
-                if (error_code == LIMITE_EXCEDIDO) {
+                if (codigo_error == LIMITE_EXCEDIDO) {
                     log_error(memoria->logger, "Query %d: ERROR - Lectura fuera de límite en %s:%s (dirección %u)", query_id, file_tag->nombre_file, file_tag->tag, direccion_base);
                 } else {
                     log_error(memoria->logger, "Query %d: ERROR - No se pudo cargar bloque %d desde Storage", query_id, numero_pagina);
@@ -688,9 +688,6 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
     log_info(logger, "Query %d: Solicitando bloque %d de %s:%s al Storage", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag);
     
     // Calcular tamaño del buffer
-    // uint32_t buffer_size = sizeof(uint32_t) * 4 + sizeof(uint32_t) + strlen(file_tag->nombre_file) + 1 + sizeof(uint32_t) + strlen(file_tag->tag) + 1; // query_id, tipo, num_pag, tamanio
-    
-    // Calcular tamaño del buffer
     // Storage espera: query_id, file, tag, direccion_base (bloque), tamanio
     uint32_t buffer_size = sizeof(uint32_t) * 3 +                        // query_id, direccion_base, tamanio
                           sizeof(uint32_t) + strlen(file_tag->nombre_file) + 1 +
@@ -698,14 +695,6 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
 
     t_buffer* buffer = buffer_create(buffer_size);
     int offset = 0;
-    /*
-    buffer_add_uint32(buffer, &offset, query_id);
-    buffer_add_uint32(buffer, &offset, READ);
-    buffer_add_string(buffer, &offset, file_tag->nombre_file);
-    buffer_add_string(buffer, &offset, file_tag->tag);
-    buffer_add_uint32(buffer, &offset, numero_pagina);  // Número de bloque lógico
-    buffer_add_uint32(buffer, &offset, tam_pagina);     // Tamaño completo del bloque
-    */
 
     buffer_add_uint32(buffer, &offset, query_id);
     buffer_add_string(buffer, &offset, file_tag->nombre_file);
@@ -760,7 +749,7 @@ void* solicitar_bloque_storage(t_log* logger, int fd_storage, t_file_tag* file_t
 
     memcpy(contenido, respuesta->buffer->stream + resp_offset, resp_tamanio);
     
-    log_info(logger, "Query %d: Bloque %d de %s:%s recibido desde Storage (%u bytes)", query_id, numero_pagina, file_tag->nombre_file, file_tag->tag, resp_tamanio);
+    log_info(logger, "Query %d: Bloque %d de %s:%s recibido desde Storage (%u bytes)", resp_query_id, numero_pagina, file_tag->nombre_file, file_tag->tag, resp_tamanio);
     
     if (error_code) *error_code = OPERATION_OK;
 

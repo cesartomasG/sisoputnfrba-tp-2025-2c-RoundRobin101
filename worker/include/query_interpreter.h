@@ -83,7 +83,6 @@ bool ejecutar_end(t_contexto_query* ctx, t_instruccion* inst);
 void enviar_lectura_master(int fd_master, uint32_t query_id, char* file, char* tag, void* contenido, uint32_t tamanio, t_log* logger);
 
 // ==================== COMUNICACIÓN CON MÓDULO STORAGE ====================
-bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido);
-const char* storage_error_to_string(op_code_t error_code);
+bool enviar_write_bloque_storage(t_log* logger, int fd_storage, uint32_t query_id, char* file, char* tag, uint32_t numero_bloque, uint32_t tamanio, void* contenido, op_code_t* codigo_error);
 
 #endif

@@ -693,16 +693,6 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
         log_error(logger, "## Query %u - Bloque lógico %u fuera de rango para %s:%s", query_id, direccion_base, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
         if (meta) metadata_destruir(meta);
-        enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
-        free(file);
-        free(tag);
-        return -1;
-    }
-
-    if (direccion_base >= meta->cantidad_bloques) {
-        log_error(logger, "## Query %u - READ fuera de rango: bloque %u >= cantidad_bloques %d para %s:%s", query_id, direccion_base, meta->cantidad_bloques, file, tag);
-        storage_release_file_tag_lock(file, tag, lock);
-        metadata_destruir(meta);
         enviar_tipo_cliente(logger, socket_cliente, LIMITE_EXCEDIDO);
         free(file);
         free(tag);
