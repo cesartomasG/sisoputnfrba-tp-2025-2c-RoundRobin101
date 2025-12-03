@@ -33,6 +33,10 @@ t_algoritmo_selector g_selector_pcb = NULL;
 t_list* WORKERS_CONECTADOS = NULL;
 pthread_mutex_t MUTEX_WORKERS;
 
+// Aging globals
+int TIEMPO_AGING_MS = 0;
+int AGING_HABILITADO = 0;
+
 // Mapeo FD Query_Control -> PCB
 t_dictionary* MAP_FD_QC_TO_PCB = NULL;
 pthread_mutex_t MUTEX_MAP_QC;
@@ -63,7 +67,7 @@ void* manejar_cliente(void* arg) {
     switch (paquete_inicial->codigo_operacion) {
         case QUERY_CONTROL:
             eliminar_paquete(paquete_inicial);
-            manejar_query_control(logger, fd_cliente); 
+            manejar_query_control(logger, fd_cliente);
             break;
             
         case WORKER:
@@ -155,7 +159,10 @@ int main(int argc, char* argv[]) {
     t_monitor_params* params = malloc(sizeof(t_monitor_params));
     params->logger = logger;
     params->tiempo_aging_ms = atoi(tiempo_aging);
-    params->aging_habilitado = (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0);
+    // Setear globals
+    TIEMPO_AGING_MS = params->tiempo_aging_ms;
+    AGING_HABILITADO = (strcmp(algoritmo, "PRIORIDADES") == 0 || strcmp(algoritmo, "AGING") == 0);
+    params->aging_habilitado = AGING_HABILITADO;
     
     if (pthread_create(&thread_monitor_id, NULL, thread_monitor_master, params) != 0) {
         log_error(logger, "Error al crear thread monitor master");
@@ -163,11 +170,7 @@ int main(int argc, char* argv[]) {
     }
     pthread_detach(thread_monitor_id);
     
-    if (params->aging_habilitado) {
-        log_debug(logger, "Thread monitor master iniciado con aging habilitado (intervalo: %d ms)", params->tiempo_aging_ms);
-    } else {
-        log_debug(logger, "Thread monitor master iniciado (aging deshabilitado)");
-    }
+    log_debug(logger, "Thread monitor master iniciado (aging por-PCB gestionado en cada PCB)");
 
     while (1) {
         int fd_cliente = esperar_cliente(logger, socket_escucha);

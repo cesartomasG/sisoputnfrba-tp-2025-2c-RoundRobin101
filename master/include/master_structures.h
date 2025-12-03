@@ -22,6 +22,12 @@ typedef struct {
     char* result;
     int fd_query_control;  // FD del Query_Control para notificar desconexiones
     time_t tiempo_ingreso_ready;  // Timestamp para aging
+    // Campos para aging por-Query (hilo por PCB)
+    pthread_t aging_thread;      // Hilo dedicado al aging de esta query
+    int aging_active;            // 1 si el aging está activo (la query está en READY), 0 si está pausado
+    int aging_cancel;            // 1 para indicar que el hilo debe terminar
+    pthread_mutex_t aging_mtx;   // mutex para coordinar el hilo de aging
+    pthread_cond_t aging_cv;     // condición para pausar/reanudar el hilo de aging
 } t_pcb_query;
 
 // Estructura para mantener información de workers conectados

@@ -1,6 +1,7 @@
 #include "manejar_worker.h"
 #include <utils/protocolo.h>
 #include <string.h>
+#include "planificador.h"
 
 static t_worker_info* buscar_worker_info(int fd_worker) {
     t_worker_info* found = NULL;
@@ -86,10 +87,12 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             continue;
         }
 
-        // **Pasamos el proceso a EXEC**
-        pthread_mutex_lock(&MUTEX_COLA_EXEC);
-        list_add(COLA_EXEC, pcb_a_ejecutar);
-        pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+    // **Pasamos el proceso a EXEC**
+    // Pausar aging para este PCB ya que sale de READY
+    pausar_aging_por_pcb(pcb_a_ejecutar);
+    pthread_mutex_lock(&MUTEX_COLA_EXEC);
+    list_add(COLA_EXEC, pcb_a_ejecutar);
+    pthread_mutex_unlock(&MUTEX_COLA_EXEC);
 
         // Marcar worker como ocupado
         t_worker_info* wi = buscar_worker_info(fd_cliente);
@@ -217,6 +220,9 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             list_add(COLA_EXIT, pcb_a_ejecutar);
             pthread_mutex_unlock(&MUTEX_COLA_EXIT);
 
+            // Cancelar aging ahora que la query pasa a EXIT
+            cancelar_aging_por_pcb(pcb_a_ejecutar);
+
             if (wi) {
                 wi->ocupado = false;
                 wi->pcb_actual = NULL;
@@ -275,6 +281,8 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
                 wi->ocupado = false;
                 wi->pcb_actual = NULL;
             }
+            // Cancelar aging si corresponde
+            cancelar_aging_por_pcb(pcb_a_ejecutar);
         } else if (paquete->codigo_operacion == PCB) {
             // Query fue desalojada, el Worker devuelve el PC actualizado
             uint32_t nuevo_pc = recv_valor_numerico(logger, paquete);
@@ -304,6 +312,9 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             pthread_mutex_lock(&MUTEX_COLA_READY);
             list_add(COLA_READY, pcb_a_ejecutar);
             pthread_mutex_unlock(&MUTEX_COLA_READY);
+
+            // Reanudar aging para esta PCB si corresponde
+            iniciar_aging_por_pcb(pcb_a_ejecutar);
 
             // Señalizar que hay trabajo disponible para otro Worker
             sem_post(&SEM_TRABAJO_DISPONIBLE);

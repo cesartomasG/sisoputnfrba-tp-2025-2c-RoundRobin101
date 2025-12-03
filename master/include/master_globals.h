@@ -26,3 +26,7 @@ extern pthread_mutex_t MUTEX_WORKERS;
 // Mapeo de FD Query_Control -> PCB para detectar desconexiones
 extern t_dictionary* MAP_FD_QC_TO_PCB;
 extern pthread_mutex_t MUTEX_MAP_QC;
+
+// Configuración de aging (seteada en main)
+extern int TIEMPO_AGING_MS; // intervalo en ms
+extern int AGING_HABILITADO; // 1 si AGING o PRIORIDADES están activos

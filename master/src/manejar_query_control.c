@@ -27,6 +27,14 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     pcb->tiempo_ingreso_ready = 0;  // Se inicializa cuando entra a READY
     pcb->prioridad_original = 0;  // Se setea después de recibir prioridad
 
+    // Inicializar campos de aging por PCB
+    pcb->aging_thread = 0;
+    pcb->aging_active = 0;
+    pcb->aging_cancel = 0;
+    pthread_mutex_init(&pcb->aging_mtx, NULL);
+    pthread_cond_init(&pcb->aging_cv, NULL);
+
+    // 2. Recibir PATH
     // 2. Recibir PATH
     t_paquete* paquete_path = recibir_paquete(logger, fd_cliente);
     if (paquete_path == NULL || paquete_path->codigo_operacion != PATH) {
@@ -41,7 +49,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
         return;
     }
     pcb->path_archivo_query = recv_path(logger, paquete_path); 
-    log_trace(logger, "[Query %d] Path recibido: %s", id_query, pcb->path_archivo_query);
+    log_trace(logger, "[Query %d] Path recibido: %s", pcb->id_query, pcb->path_archivo_query);
     eliminar_paquete(paquete_path);
 
     // 3. Recibir PRIORIDAD
@@ -59,7 +67,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
         liberar_conexion(logger, fd_cliente);
         return;
     }
-    pcb->prioridad = recv_valor_numerico(logger, paquete_prio); // Suponiendo una función 'recv_prioridad'
+    pcb->prioridad = recv_valor_numerico(logger, paquete_prio); // prioridad provista por Query_Control
     pcb->prioridad_original = pcb->prioridad;  // Guardar prioridad original
     log_trace(logger, "[Query %d] Prioridad recibida: %d", pcb->id_query, pcb->prioridad);
     eliminar_paquete(paquete_prio);
@@ -81,6 +89,10 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     
     // 4. Agregar a la cola de Ready
     agregar_a_cola_ready(pcb);
+    // Activar aging por-PCB sólo si el modo de planificación lo permite
+    if (AGING_HABILITADO) {
+        iniciar_aging_por_pcb(pcb);
+    }
 
     // 4.1 Proactivo: Si el algoritmo es de prioridades/aging, evaluar desalojo
     // Nota: simple detection del algoritmo leyendo el selector actual (g_selector_pcb == planificador_prioridad)
@@ -224,6 +236,9 @@ void cancelar_query(t_log* logger, t_pcb_query* pcb) {
         pthread_mutex_lock(&MUTEX_COLA_EXIT);
         list_add(COLA_EXIT, pcb);
         pthread_mutex_unlock(&MUTEX_COLA_EXIT);
+
+        // Cancelar aging del PCB ahora que está en EXIT
+        cancelar_aging_por_pcb(pcb);
         
         // Despertar el thread del Query_Control con resultado de cancelación
         pthread_mutex_lock(pcb->mutex);

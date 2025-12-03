@@ -26,7 +26,7 @@ t_pcb_query* planificador_prioridad(t_list* cola_ready) {
     t_pcb_query* mejor_pcb = NULL;
     int indice_a_remover = -1;
 
-    // Lógica de búsqueda: encontrar el PCB con la mejor prioridad (ej: el menor valor)
+    // Encontrar el PCB con la mejor prioridad (el menor valor)
     for (int i = 0; i < list_size(cola_ready); i++) {
         t_pcb_query* pcb_actual = list_get(cola_ready, i);
 
@@ -63,6 +63,89 @@ static bool socket_esta_conectado(int fd_socket) {
     }
     // Hay datos disponibles, el socket está conectado
     return true;
+}
+
+// Hilo de aging por PCB: incrementa o decrementa prioridad mientras aging_active == 1
+static void* pcb_aging_thread(void* arg) {
+    t_pcb_query* pcb = (t_pcb_query*)arg;
+    while (1) {
+        pthread_mutex_lock(&pcb->aging_mtx);
+        while (!pcb->aging_active && !pcb->aging_cancel) {
+            pthread_cond_wait(&pcb->aging_cv, &pcb->aging_mtx);
+        }
+        if (pcb->aging_cancel) {
+            pthread_mutex_unlock(&pcb->aging_mtx);
+            break;
+        }
+        pthread_mutex_unlock(&pcb->aging_mtx);
+
+        // Cuando está activo, aplicar aging: reducir prioridad (mejor) si es posible
+        if (!AGING_HABILITADO) {
+            // Si aging está deshabilitado por configuración, esperar un tiempo y continuar
+            usleep(1000 * 100);
+            continue;
+        }
+        pthread_mutex_lock(&MUTEX_COLA_READY);
+        // confirmar que pcb sigue en READY
+        bool sigue_en_ready = false;
+        for (int i = 0; i < list_size(COLA_READY); i++) {
+            if (list_get(COLA_READY, i) == pcb) { sigue_en_ready = true; break; }
+        }
+        pthread_mutex_unlock(&MUTEX_COLA_READY);
+
+        if (sigue_en_ready) {
+            // aplicar un paso de aging: disminuir prioridad si > 0
+            if (pcb->prioridad > 0) {
+                int anterior = pcb->prioridad;
+                pcb->prioridad--;
+                pcb->tiempo_ingreso_ready = time(NULL);
+                log_info(logger, "## Aging (PCB %d): %d -> %d", pcb->id_query, anterior, pcb->prioridad);
+            }
+        }
+
+    // Esperar el intervalo global antes de aplicar siguiente aging
+    int intervalo = TIEMPO_AGING_MS > 0 ? TIEMPO_AGING_MS : 100;
+    usleep(1000 * intervalo);
+    }
+    return NULL;
+}
+
+// Inicia el hilo de aging para un pcb (si no existe)
+void iniciar_aging_por_pcb(t_pcb_query* pcb) {
+    pthread_mutex_lock(&pcb->aging_mtx);
+    if (!pcb->aging_active && !pcb->aging_cancel) {
+        pcb->aging_active = 1;
+        // Si el hilo todavía no fue creado, crearlo
+        // Usamos pthread_create solo si aging_thread es 0 (no iniciado)
+        if (pcb->aging_thread == 0) {
+            pthread_create(&pcb->aging_thread, NULL, pcb_aging_thread, pcb);
+        }
+        pthread_cond_signal(&pcb->aging_cv);
+    }
+    pthread_mutex_unlock(&pcb->aging_mtx);
+}
+
+// Pausa el aging para el pcb (cuando sale de READY)
+void pausar_aging_por_pcb(t_pcb_query* pcb) {
+    pthread_mutex_lock(&pcb->aging_mtx);
+    pcb->aging_active = 0;
+    pthread_mutex_unlock(&pcb->aging_mtx);
+}
+
+// Cancelar y finalizar el hilo de aging del pcb (cuando se destruye)
+void cancelar_aging_por_pcb(t_pcb_query* pcb) {
+    pthread_mutex_lock(&pcb->aging_mtx);
+    pcb->aging_cancel = 1;
+    pthread_cond_signal(&pcb->aging_cv);
+    pthread_mutex_unlock(&pcb->aging_mtx);
+    // Si el hilo fue creado y es distinto del thread actual, esperar su finalización
+    if (pcb->aging_thread != 0) {
+        // Evitar hacer pthread_join sobre el mismo hilo
+        if (!pthread_equal(pcb->aging_thread, pthread_self())) {
+            pthread_join(pcb->aging_thread, NULL);
+        }
+        pcb->aging_thread = 0;
+    }
 }
 
 // Thread consolidado de monitoreo
@@ -169,35 +252,8 @@ void* thread_monitor_master(void* arg) {
         list_destroy(keys);
         pthread_mutex_unlock(&MUTEX_MAP_QC);
         
-        // 3. Aplicar aging (si está habilitado)
-        if (aging_habilitado) {
-            time_t ahora = time(NULL);
-            double segundos_desde_ultimo = difftime(ahora, ultimo_aging);
-            
-            if (segundos_desde_ultimo >= (intervalo_aging_ms / 1000.0)) {
-                pthread_mutex_lock(&MUTEX_COLA_READY);
-                
-                for (int i = 0; i < list_size(COLA_READY); i++) {
-                    t_pcb_query* pcb = list_get(COLA_READY, i);
-                    
-                    // Calcular tiempo transcurrido en READY
-                    double segundos_en_ready = difftime(ahora, pcb->tiempo_ingreso_ready);
-                    
-                    // Si pasó al menos el intervalo completo y la prioridad puede mejorar
-                    if (segundos_en_ready >= (intervalo_aging_ms / 1000.0) && pcb->prioridad > 0) {
-                        int prioridad_anterior = pcb->prioridad;
-                        pcb->prioridad--;
-                        pcb->tiempo_ingreso_ready = ahora; // Reset del contador
-                        
-                        log_info(logger, "## %d Cambio de prioridad: %d - %d", 
-                                 pcb->id_query, prioridad_anterior, pcb->prioridad);
-                    }
-                }
-                
-                pthread_mutex_unlock(&MUTEX_COLA_READY);
-                ultimo_aging = ahora;
-            }
-        }
+        // Aging centralizado removido: ahora se aplica per-PCB mediante hilos dedicados.
+        // El thread monitor mantiene solo la verificación de desconexiones.
     }
     
     free(params);
