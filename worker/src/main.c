@@ -278,7 +278,7 @@ void destruir_worker_config(t_worker_config* config){
 // ==================== CONEXION DEL WORKER CON MODULOS MASTER Y STORAGE ====================
 
 int conexion_worker_storage(t_worker* worker){
-    log_info(worker->logger, "Conectando con Storage en %s:%s", worker->config->ip_storage, worker->config->puerto_storage);
+    log_info(worker->logger, "Conectando con Storage en IP: %s - PUERTO: %s", worker->config->ip_storage, worker->config->puerto_storage);
 
     int fd_storage = crear_conexion(worker->logger, worker->config->ip_storage, worker->config->puerto_storage);
     
@@ -333,7 +333,7 @@ int conexion_worker_storage(t_worker* worker){
 
 int conexion_worker_master(t_worker* worker){
 
-    log_info(worker->logger, "Conectando con Master en %s:%s", worker->config->ip_master, worker->config->puerto_master);
+    log_info(worker->logger, "Conectando con Master en IP: %s - PUERTO: %s", worker->config->ip_master, worker->config->puerto_master);
     
     int fd_master = crear_conexion(worker->logger, worker->config->ip_master, worker->config->puerto_master);
     

@@ -149,7 +149,7 @@ int main(int argc, char* argv[]) {
     // Inicializamos sincronización de FS
     storage_sync_init();
 
-    log_info(logger, "STORAGE: servidor iniciado en puerto %s (punto de montaje: %s)", puerto_escucha, punto_montaje);
+    log_info(logger, "STORAGE iniciado correctamente en PUERTO: %s. Punto de montaje: %s.", puerto_escucha, punto_montaje);
     
     while (1) {
         int fd = esperar_cliente(logger, socket_escucha);
