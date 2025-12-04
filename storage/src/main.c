@@ -104,14 +104,6 @@ int main(int argc, char* argv[]) {
     log_debug(logger, "Retardo operacion: %d", retardo_operacion);
     log_debug(logger, "Retardo acceso bloque: %d", retardo_acceso_bloque);
 
-    
-    int socket_escucha = iniciar_servidor(logger, puerto_escucha);
-    if (socket_escucha==-1){
-        log_error(logger, "No se pudo iniciar el STORAGE en el puerto %s", puerto_escucha);
-        return EXIT_FAILURE;
-    }
-    log_debug(logger, "STORAGE iniciado en el puerto %s", puerto_escucha);
-    
     // Crear estructura mínima de storage si no existe
     //TODO: Poner FS_SIZE y BLOCK_SIZE en variables globales
     char superblock_path[512];
@@ -120,7 +112,7 @@ int main(int argc, char* argv[]) {
 
     // Crear directorio
     if (mkdir(punto_montaje, 0777) == 0) {
-        log_info(logger, "Directorio creado: %s", punto_montaje);
+        log_debug(logger, "Directorio creado: %s", punto_montaje);
     } else {
         if (errno != EEXIST) { 
             log_error(logger, "No se pudo crear el directorio '%s': %s", punto_montaje, strerror(errno)); 
@@ -136,11 +128,17 @@ int main(int argc, char* argv[]) {
         if (write(superblock_fd, superblock_config, strlen(superblock_config)) == -1) {
             log_error(logger, "No se pudo escribir en el archivo '%s': %s", superblock_path, strerror(errno));
         } else {
-            log_info(logger, "Archivo creado: %s", SUPERBLOCK_FILE);
+            log_debug(logger, "Archivo creado: %s", SUPERBLOCK_FILE);
         }
         close(superblock_fd);
     }
 
+    int socket_escucha = iniciar_servidor(logger, puerto_escucha);
+    if (socket_escucha==-1){
+        log_error(logger, "No se pudo iniciar el STORAGE en el puerto %s", puerto_escucha);
+        return EXIT_FAILURE;
+    }
+    log_debug(logger, "STORAGE iniciado en el puerto %s", puerto_escucha);
 
     if (inicializar_storage(punto_montaje, fresh_start, logger, &block_size, &total_blocks)==-1){
         log_error(logger, "Fallo el montaje.");
