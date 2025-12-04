@@ -1,3 +1,6 @@
+// linea para crear la ruta storage con un superconfig de ejemplo
+// mkdir /home/utnso/storage && echo -e "FS_SIZE=65536\nBLOCK_SIZE=16" > /home/utnso/storage/superblock.config
+
 #include "innit.h"
 #include "storage_functions.h"
 #include "storage_operations.h"
@@ -108,9 +111,6 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     log_debug(logger, "STORAGE iniciado en el puerto %s", puerto_escucha);
-
-    // linea para crear la ruta storage con un superconfig de ejemplo
-    // mkdir /home/utnso/storage && echo -e "FS_SIZE=65536\nBLOCK_SIZE=16" > /home/utnso/storage/superblock.config
     
     // Crear estructura mínima de storage si no existe
     //TODO: Poner FS_SIZE y BLOCK_SIZE en variables globales
