@@ -138,7 +138,6 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo iniciar el STORAGE en el puerto %s", puerto_escucha);
         return EXIT_FAILURE;
     }
-    log_debug(logger, "STORAGE iniciado en el puerto %s", puerto_escucha);
 
     if (inicializar_storage(punto_montaje, fresh_start, logger, &block_size, &total_blocks)==-1){
         log_error(logger, "Fallo el montaje.");
@@ -150,6 +149,8 @@ int main(int argc, char* argv[]) {
     // Inicializamos sincronización de FS
     storage_sync_init();
 
+    log_info(logger, "STORAGE: servidor iniciado en puerto %s (punto de montaje: %s)", puerto_escucha, punto_montaje);
+    
     while (1) {
         int fd = esperar_cliente(logger, socket_escucha);
         if (fd != -1) {

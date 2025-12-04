@@ -126,8 +126,7 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo iniciar el MASTER en el puerto %s", puerto_escucha);
         return -1;
     }
-
-    log_debug(logger, "MASTER iniciado en el puerto %s", puerto_escucha);
+    log_info(logger, "MASTER: servidor iniciado en puerto %s", puerto_escucha);
 
     if (pthread_mutex_init(&mutex_query_id, NULL) != 0) {
         log_error(logger, "Error al inicializar el mutex.");

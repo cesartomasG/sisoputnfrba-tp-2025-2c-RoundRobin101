@@ -757,7 +757,7 @@ static int crear_estructura_nueva(char* base_path, t_log* logger, int block_size
 static int leer_superblock(const char* base_path, int* block_size, int* total_blocks, t_log* logger) {
     char ruta[PATH_MAX];
     snprintf(ruta, sizeof(ruta), "%s/%s", base_path, SUPERBLOCK_FILE);
-    log_info(logger, "RUTA GENERADA: '%s'", ruta);
+    log_debug(logger, "RUTA GENERADA: '%s'", ruta);
 
     t_config* sb = config_create(ruta);
     if (!sb) {
