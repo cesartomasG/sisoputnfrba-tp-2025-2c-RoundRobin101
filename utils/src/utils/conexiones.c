@@ -12,10 +12,7 @@ int crear_conexion(t_log* logger, char* ip, char* puerto) {
         return -1;
     }
 
-    int fd_conexion = crear_socket(logger,
-                                   server_info->ai_family,
-                                   server_info->ai_socktype,
-                                   server_info->ai_protocol);
+    int fd_conexion = crear_socket(logger, server_info->ai_family, server_info->ai_socktype, server_info->ai_protocol);
 
     if (conectar_socket(logger, fd_conexion, server_info->ai_addr, server_info->ai_addrlen) < 0) {
         freeaddrinfo(server_info);
@@ -24,6 +21,7 @@ int crear_conexion(t_log* logger, char* ip, char* puerto) {
 
     freeaddrinfo(server_info);
     log_trace(logger, "Conexión establecida (fd=%d)", fd_conexion);
+
     return fd_conexion;
 }
 
@@ -124,10 +122,6 @@ uint32_t recv_valor_numerico(t_log* logger, t_paquete* paquete) {
     return valor;
 }
 
-
-
-
-
 void send_path(t_log* logger, int socket, char* path) {
     log_trace(logger, "Enviando path: %s", path);
 
@@ -136,6 +130,23 @@ void send_path(t_log* logger, int socket, char* path) {
     buffer_add_string(buffer, &offset, path);
 
     t_paquete* paquete = crear_paquete(PATH, buffer);
+    enviar_paquete(logger, paquete, socket);
+    eliminar_paquete(paquete);
+}
+
+void send_pcb(t_log* logger, int socket, uint32_t query_id, char* path, uint32_t pc) {
+    log_trace(logger, "Enviando PCB: query_id=%u, path=%s, pc=%u", query_id, path, pc);
+
+    // Calcular tamaño del buffer: query_id + (length + string) + pc
+    int buffer_size = sizeof(uint32_t) + sizeof(uint32_t) + strlen(path) + 1 + sizeof(uint32_t);
+    t_buffer* buffer = buffer_create(buffer_size);
+    
+    int offset = 0;
+    buffer_add_uint32(buffer, &offset, query_id);
+    buffer_add_string(buffer, &offset, path);
+    buffer_add_uint32(buffer, &offset, pc);
+
+    t_paquete* paquete = crear_paquete(PCB, buffer);
     enviar_paquete(logger, paquete, socket);
     eliminar_paquete(paquete);
 }
@@ -153,6 +164,66 @@ char* recv_path(t_log* logger, t_paquete* paquete) {
     return path;
 }
 
+void send_query_result(t_log* logger, int socket, char* result) {
+    log_trace(logger, "Enviando query result: %s", result);
+
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) + strlen(result) + 1);
+    int offset = 0;
+    buffer_add_string(buffer, &offset, result);
+
+    t_paquete* paquete = crear_paquete(QUERY_RESULT, buffer);
+    enviar_paquete(logger, paquete, socket);
+    eliminar_paquete(paquete);
+}
+
+char* recv_query_result(t_log* logger, t_paquete* paquete) {
+    if (paquete->codigo_operacion != QUERY_RESULT) {
+        log_error(logger, "Se esperaba QUERY_RESULT pero llegó %d", paquete->codigo_operacion);
+        return NULL;
+    }
+
+    int offset = 0;
+    char* resultado = buffer_read_string(paquete->buffer, &offset); 
+    log_trace(logger, "Result recibido: %s", resultado);
+
+    return resultado;
+}
+
+t_read_response* recv_read_response(t_log* logger, t_paquete* paquete) {
+    if (paquete->codigo_operacion != READ_RESPONSE) {
+        log_error(logger, "Se esperaba READ_RESPONSE pero llegó %d", paquete->codigo_operacion);
+        return NULL;
+    }
+
+    t_read_response* response = malloc(sizeof(t_read_response));
+    int offset = 0;
+    
+    // Deserializar query_id, file, tag, tamanio, contenido
+    response->query_id = buffer_read_uint32(paquete->buffer, &offset);
+    response->file = buffer_read_string(paquete->buffer, &offset);
+    response->tag = buffer_read_string(paquete->buffer, &offset);
+    response->tamanio = buffer_read_uint32(paquete->buffer, &offset);
+    
+    // Leer el contenido (bytes)
+    response->contenido = malloc(response->tamanio);
+    memcpy(response->contenido, paquete->buffer->stream + offset, response->tamanio);
+    offset += response->tamanio;
+    
+    log_trace(logger, "READ_RESPONSE recibido: query_id=%u, file=%s, tag=%s, tamanio=%u", 
+              response->query_id, response->file, response->tag, response->tamanio);
+
+    return response;
+}
+
+void free_read_response(t_read_response* response) {
+    if (response == NULL) return;
+    
+    free(response->file);
+    free(response->tag);
+    free(response->contenido);
+    free(response);
+}
+
 void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion) {
     int bytes;
     void* a_enviar = serializar_paquete(logger, paquete, &bytes);
@@ -165,8 +236,6 @@ void enviar_paquete(t_log* logger, t_paquete* paquete, int fd_conexion) {
     }
     free(a_enviar);
 }
-
-
 
 t_paquete* recibir_paquete(t_log* logger, int socket_cliente) {
     int cod_op, size;
@@ -203,8 +272,7 @@ t_paquete* recibir_paquete(t_log* logger, int socket_cliente) {
         return NULL;
     }
 
-    log_trace(logger, "Paquete recibido correctamente (op_code=%d, size=%d)",
-              paquete->codigo_operacion, paquete->buffer->size);
+    log_trace(logger, "Paquete recibido correctamente (op_code=%d, size=%d)", paquete->codigo_operacion, paquete->buffer->size);
 
     return paquete;
 }

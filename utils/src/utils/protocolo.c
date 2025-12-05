@@ -98,5 +98,52 @@ void* serializar_paquete(t_log* logger, t_paquete* paquete, int* bytes) {
     return stream;
 }
 
+// Identificar operación
+op_code_t identificar_operacion(const char* str) {
+    if (strcmp(str, "CREATE") == 0) return CREATE;
+    if (strcmp(str, "TRUNCATE") == 0) return TRUNCATE;
+    if (strcmp(str, "WRITE") == 0) return WRITE;
+    if (strcmp(str, "READ") == 0) return READ;
+    if (strcmp(str, "TAG") == 0) return TAG;
+    if (strcmp(str, "COMMIT") == 0) return COMMIT;
+    if (strcmp(str, "FLUSH") == 0) return FLUSH;
+    if (strcmp(str, "DELETE") == 0) return DELETE;
+    if (strcmp(str, "END") == 0) return END;
+    return INVALID;
+}
 
+const char* operacion_to_string(op_code_t tipo) {
+    switch(tipo) {
+        case CREATE:    return "CREATE";
+        case TRUNCATE:  return "TRUNCATE";
+        case WRITE:     return "WRITE";
+        case READ:      return "READ";
+        case TAG:       return "TAG";
+        case COMMIT:    return "COMMIT";
+        case FLUSH:     return "FLUSH";
+        case DELETE:    return "DELETE";
+        case END:       return "END";
+        default:        return "INVALID";
+    }
+}
 
+const char* storage_error_to_string(op_code_t error_code){
+
+    switch (error_code) {
+        case FILE_NO_ENCONTRADO:
+            return "File/Tag inexistente";
+        case FILE_EXISTENTE:
+            return "File/Tag ya existe";
+        case ESPACIO_INSUFICIENTE:
+            return "Espacio insuficiente en Storage";
+        case ESCRITURA_NO_PERMITIDA:
+            return "Escritura no permitida (File:Tag COMMITED)";
+        case LIMITE_EXCEDIDO:
+            return "Lectura/escritura fuera de límite del File:Tag";
+        case PATH_NO_ENCONTRADO:
+            return "Path de Query no encontrado";
+        default:
+            return "Error desconocido del Storage";
+    }
+
+}

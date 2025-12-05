@@ -61,7 +61,8 @@ TEST = bin/$(NAME)_tests
 all: debug
 
 .PHONY: debug
-debug: CFLAGS = $(CDEBUG)
+debug: CFLAGS = $(CDEBUG) -fsanitize=address -fno-omit-frame-pointer
+debug: LDFLAGS += -fsanitize=address
 debug: $(OUT)
 
 .PHONY: release
