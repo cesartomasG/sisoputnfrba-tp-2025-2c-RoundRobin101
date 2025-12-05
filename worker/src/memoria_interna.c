@@ -509,12 +509,6 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                     if (pagina != NULL) {
                         log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 - Marco %d: (R=%d, M=%d)", query_id, memoria->clock_puntero, pagina->referencia, pagina->modificacion);
                         
-                        // Si R=1, cambiar a R=0
-                        if (pagina->referencia == 1) {
-                            pagina->referencia = 0;
-                            log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 - Marco %d: R cambiado de 1 a 0", query_id, memoria->clock_puntero);
-                        }
-                        
                         // Buscar (R=0, M=1) después de potencialmente haber cambiado R
                         if (pagina->referencia == 0 && pagina->modificacion == 1) {
                             // Encontrado en Fase 2
@@ -547,6 +541,12 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             memoria->clock_puntero = (memoria->clock_puntero + 1) % memoria->cantidad_marcos;
                             
                             return victima;
+                        }
+
+                        // Si R=1, cambiar a R=0
+                        if (pagina->referencia == 1) {
+                            pagina->referencia = 0;
+                            log_trace(memoria->logger, "Query %d: CLOCK-M Fase 2 - Marco %d: R cambiado de 1 a 0", query_id, memoria->clock_puntero);
                         }
                     }
                 }
