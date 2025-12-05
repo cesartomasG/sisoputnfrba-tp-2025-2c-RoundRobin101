@@ -116,7 +116,7 @@ if (resultado_final != NULL) {
         log_info(logger, "## Query Finalizada - %s", resultado_final);
         free(resultado_final);
     } else{
-        log_info(logger, "## Query Finalizada con error - %s", resultado_final);
+        log_error(logger, "## Query Finalizada con error - %s", resultado_final);
         free(resultado_final);
     }
 } else {

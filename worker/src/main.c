@@ -468,8 +468,8 @@ void worker_ejecutar_queries(t_worker* worker) {
         } else {
             // Error al crear contexto (archivo no encontrado, etc.)
             log_error(worker->logger, "## Query %d: Error al crear contexto", query_id);
-            send_valor_numerico(worker->logger, worker->master_socket, OPERATION_ERROR, query_id);
-            return;
+            send_valor_numerico(worker->logger, worker->master_socket, PATH_NO_ENCONTRADO, query_id);
+            //return;
         }
         
         free(path_query);

@@ -181,7 +181,8 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
                        paquete->codigo_operacion == FILE_NO_ENCONTRADO ||
                        paquete->codigo_operacion == FILE_EXISTENTE ||
                        paquete->codigo_operacion == ESPACIO_INSUFICIENTE ||
-                       paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA) {
+                       paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA ||
+                       paquete->codigo_operacion == PATH_NO_ENCONTRADO) {
                 // Mensaje final: salir del loop para procesar
                 query_finalizada = true;
             } else {
@@ -232,7 +233,9 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
                    paquete->codigo_operacion == FILE_NO_ENCONTRADO ||
                    paquete->codigo_operacion == FILE_EXISTENTE ||
                    paquete->codigo_operacion == ESPACIO_INSUFICIENTE ||
-                   paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA) {
+                   paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA ||
+                   paquete->codigo_operacion == PATH_NO_ENCONTRADO
+                ) {
             // Query finalizó con error
             switch(paquete->codigo_operacion) {
                 case LIMITE_EXCEDIDO:
@@ -249,6 +252,9 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
                     break;
                 case ESCRITURA_NO_PERMITIDA:
                     log_error(logger, "## Query %d: ERROR - Escritura no permitida (File:Tag COMMITED) (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                    break;
+                case PATH_NO_ENCONTRADO:
+                    log_error(logger, "## Query %d: ERROR - Path no encontrado (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
                     break;
                 default:
                     log_error(logger, "## Query %d: ERROR - Fallo de operación (op_code=%d) (Worker %d)", pcb_a_ejecutar->id_query, paquete->codigo_operacion, wi ? wi->worker_id : -1);
@@ -324,7 +330,7 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
                 wi->pcb_actual = NULL;
             }
         } else {
-            log_warning(logger, "Respuesta inesperada del Worker: op_code=%d", paquete->codigo_operacion);
+            log_warning(logger, "Respuesta inesperada del Worker: op_code=%s", storage_error_to_string(paquete->codigo_operacion));
         }
 
         eliminar_paquete(paquete);

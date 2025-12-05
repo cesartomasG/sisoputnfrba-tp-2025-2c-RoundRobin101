@@ -140,6 +140,8 @@ const char* storage_error_to_string(op_code_t error_code){
             return "Escritura no permitida (File:Tag COMMITED)";
         case LIMITE_EXCEDIDO:
             return "Lectura/escritura fuera de límite del File:Tag";
+        case PATH_NO_ENCONTRADO:
+            return "Path de Query no encontrado";
         default:
             return "Error desconocido del Storage";
     }

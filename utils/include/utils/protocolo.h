@@ -36,6 +36,7 @@ typedef enum {
     FILE_EXISTENTE = 23,
     ESPACIO_INSUFICIENTE = 24,
     ESCRITURA_NO_PERMITIDA = 25,
+    PATH_NO_ENCONTRADO = 26
 } op_code_t;
 
 typedef struct {
