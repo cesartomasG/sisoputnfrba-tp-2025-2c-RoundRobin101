@@ -45,7 +45,7 @@ void* manejar_cliente(void* arg) {
     worker_count++;
     pthread_mutex_unlock(&worker_mutex);
     
-    log_info(logger, "##Se conecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
+    log_info(logger, "##Se conecta el Worker %u - Cantidad de Workers: %d", worker_id, worker_count);
     
     while (1) {
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);

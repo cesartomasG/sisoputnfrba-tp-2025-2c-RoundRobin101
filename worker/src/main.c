@@ -289,12 +289,6 @@ int conexion_worker_storage(t_worker* worker){
     
     worker->storage_socket = fd_storage;
 
-    // Realizamos handshake
-    enviar_tipo_cliente(worker->logger, fd_storage, WORKER);
-
-    // Enviar Worker ID
-    // send_valor_numerico(worker->logger, fd_storage, WORKER, worker->worker_id);
-
     // Recibimos block_size de Storage
     t_paquete* paquete = recibir_paquete(worker->logger, fd_storage);
 
@@ -304,6 +298,10 @@ int conexion_worker_storage(t_worker* worker){
         close(fd_storage);
         return -1;
     }
+
+	
+	// Enviar Worker ID
+    send_valor_numerico(worker->logger, fd_storage, WORKER, worker->worker_id);
 
     worker->block_size = recv_valor_numerico(worker->logger, paquete);
     eliminar_paquete(paquete);
