@@ -93,19 +93,18 @@ static void* pcb_aging_thread(void* arg) {
         }
         pthread_mutex_unlock(&MUTEX_COLA_READY);
 
-        if (sigue_en_ready) {
-            // aplicar un paso de aging: disminuir prioridad si > 0
-            if (pcb->prioridad > 0) {
-                int anterior = pcb->prioridad;
-                pcb->prioridad--;
-                pcb->tiempo_ingreso_ready = time(NULL);
-                log_info(logger, "## Aging (PCB %d): %d -> %d", pcb->id_query, anterior, pcb->prioridad);
-            }
+         if (sigue_en_ready && pcb->prioridad > 0) {
+            int anterior = pcb->prioridad;
+            pcb->prioridad--;
+            pcb->tiempo_ingreso_ready = time(NULL);
+            log_info(logger, "## Aging (PCB %d): %d -> %d", pcb->id_query, anterior, pcb->prioridad);
+            
+            // *** NUEVO: Verificar si puede desalojar ***
+            verificar_desalojo_por_prioridad(pcb);
         }
 
-    // Esperar el intervalo global antes de aplicar siguiente aging
-    int intervalo = TIEMPO_AGING_MS > 0 ? TIEMPO_AGING_MS : 100;
-    usleep(1000 * intervalo);
+        int intervalo = TIEMPO_AGING_MS > 0 ? TIEMPO_AGING_MS : 100;
+        usleep(1000 * intervalo);
     }
     return NULL;
 }
@@ -258,4 +257,46 @@ void* thread_monitor_master(void* arg) {
     
     free(params);
     return NULL;
+}
+
+void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready) {
+    // Buscar en EXEC la query con PEOR prioridad (número más alto)
+    pthread_mutex_lock(&MUTEX_COLA_EXEC);
+    t_pcb_query* peor_exec = NULL;
+    for (int i = 0; i < list_size(COLA_EXEC); i++) {
+        t_pcb_query* e = list_get(COLA_EXEC, i);
+        if (peor_exec == NULL || e->prioridad > peor_exec->prioridad) {
+            peor_exec = e;
+        }
+    }
+    pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+
+    // Si la query en READY tiene MEJOR prioridad (número menor) que la peor en EXEC
+    if (peor_exec != NULL && pcb_ready->prioridad < peor_exec->prioridad) {
+        // Buscar el worker que ejecuta peor_exec
+        int fd_worker_a_desalojar = -1;
+        int worker_id_a_desalojar = -1;
+        
+        pthread_mutex_lock(&MUTEX_WORKERS);
+        for (int i = 0; i < list_size(WORKERS_CONECTADOS); i++) {
+            t_worker_info* wi = list_get(WORKERS_CONECTADOS, i);
+            if (wi->ocupado && wi->pcb_actual != NULL && 
+                wi->pcb_actual->id_query == peor_exec->id_query) {
+                fd_worker_a_desalojar = wi->fd_worker;
+                worker_id_a_desalojar = wi->worker_id;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&MUTEX_WORKERS);
+
+        if (fd_worker_a_desalojar != -1) {
+            log_debug(logger, "Desalojo por aging: Query %d (Prioridad: %d) desalojará a Query %d (Prioridad: %d)",
+                      pcb_ready->id_query, pcb_ready->prioridad, 
+                      peor_exec->id_query, peor_exec->prioridad);
+            
+            // Enviar orden de desalojo
+            extern void solicitar_desalojo_a_worker(t_log* logger, int fd_worker);
+            solicitar_desalojo_a_worker(logger, fd_worker_a_desalojar);
+        }
+    }
 }

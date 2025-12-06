@@ -23,5 +23,6 @@ void* thread_monitor_master(void* arg);
 void iniciar_aging_por_pcb(t_pcb_query* pcb);
 void pausar_aging_por_pcb(t_pcb_query* pcb);
 void cancelar_aging_por_pcb(t_pcb_query* pcb);
+void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready);
 
 #endif // PLANIFICADOR_H_
