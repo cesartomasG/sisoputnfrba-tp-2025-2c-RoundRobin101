@@ -48,10 +48,13 @@ void solicitar_desalojo_a_worker(t_log* logger, int fd_worker) {
 }
 
 void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
-    // Recibir el ID del worker que envía después del handshake
+    
+    // 1. Recibimos el ID del WORKER mediante el handshake
     t_paquete* paquete_id = recibir_paquete(logger, fd_cliente);
+
+    // Validamos si el paquete es nulo o si no coincide en el código de operación
     if (paquete_id == NULL || paquete_id->codigo_operacion != WORKER) {
-        log_error(logger, "Error: Se esperaba mensaje WORKER con ID del worker");
+        log_error(logger, "Error: Se esperaba mensaje WORKER con ID del Worker");
         if (paquete_id != NULL) eliminar_paquete(paquete_id);
         liberar_conexion(logger, fd_cliente);
         return;
@@ -59,26 +62,26 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
     
     int worker_id = recv_valor_numerico(logger, paquete_id);
     eliminar_paquete(paquete_id);
-    
-    // Registrar el worker con su ID y thread_id
+
+    // 2. Registramos el WORKER con su ID y thread_id
     registrar_worker(logger, fd_cliente, worker_id, thread_id);
     
-    // Log de conexión con cantidad de workers
+    // 3. Informamos conexión y cantidad de Workers conectados
     pthread_mutex_lock(&MUTEX_WORKERS);
     int cantidad_workers = list_size(WORKERS_CONECTADOS);
     pthread_mutex_unlock(&MUTEX_WORKERS);
     
-    log_info(logger, "## Se conecta el Worker %d - Cantidad total de Workers: %d", 
-             worker_id, cantidad_workers);
+    log_info(logger, "## Se conecta el Worker %d - Cantidad total de Workers: %d", worker_id, cantidad_workers);
+
+    // Bucle principal: espera trabajo, toma PCB, ejecuta y envía respuestas
 
     while (1) {
-        // 1. Espera pasivamente por trabajo (Consumidor)
+        // 3. Espera pasivamente por trabajo (Consumidor)
         // Bloquea hasta que SEM_TRABAJO_DISPONIBLE > 0
         sem_wait(&SEM_TRABAJO_DISPONIBLE);
 
-        // 2. Ejecuta el Algoritmo de Selección (Planificación)
+        // 4. Ejecuta el algoritmo de planificación
         pthread_mutex_lock(&MUTEX_COLA_READY);
-        // **Llamamos a la función selectora global**
         t_pcb_query* pcb_a_ejecutar = g_selector_pcb(COLA_READY);
         pthread_mutex_unlock(&MUTEX_COLA_READY);
 
@@ -87,31 +90,30 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             continue;
         }
 
-    // **Pasamos el proceso a EXEC**
-    // Pausar aging para este PCB ya que sale de READY
-    pausar_aging_por_pcb(pcb_a_ejecutar);
-    pthread_mutex_lock(&MUTEX_COLA_EXEC);
-    list_add(COLA_EXEC, pcb_a_ejecutar);
-    pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+        // 5. Preparamos PCB para ponerlo en ejecución. Pausamos AGING y lo movemos a EXEC
 
-        // Marcar worker como ocupado
+        if (AGING_HABILITADO) { pausar_aging_por_pcb(pcb_a_ejecutar); }
+
+        pthread_mutex_lock(&MUTEX_COLA_EXEC);
+        list_add(COLA_EXEC, pcb_a_ejecutar);
+        pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+
+        // 6. Marcamos al WORKER como ocupado
+
         t_worker_info* wi = buscar_worker_info(fd_cliente);
         if (wi) {
             wi->ocupado = true;
             wi->pcb_actual = pcb_a_ejecutar;
         }
 
-        // Aquí la lógica para enviarle el PCB al worker
-        // Enviar PCB completo (query_id, path, program_counter)
-        log_info(logger, "## Se envía la Query %d (Prioridad: %d) al Worker %d", 
-                 pcb_a_ejecutar->id_query, pcb_a_ejecutar->prioridad, wi ? wi->worker_id : -1);
-        
-        send_pcb(logger, fd_cliente, 
-                 pcb_a_ejecutar->id_query, 
-                 pcb_a_ejecutar->path_archivo_query, 
-                 pcb_a_ejecutar->program_counter);
+        // 7. Enviamos PCB al WORKER
 
-        // Loop para recibir mensajes del Worker (puede haber múltiples READ_RESPONSE antes de END/PCB)
+        log_info(logger, "## Se envía la Query %d (Prioridad: %d) al Worker %d", pcb_a_ejecutar->id_query, pcb_a_ejecutar->prioridad, wi ? wi->worker_id : -1);
+        
+        send_pcb(logger, fd_cliente, pcb_a_ejecutar->id_query, pcb_a_ejecutar->path_archivo_query, pcb_a_ejecutar->program_counter);
+
+        // 8. Recepción de mensajes del WORKER para la query en ejecución
+
         t_paquete* paquete = NULL;
         bool query_finalizada = false;
         
@@ -119,221 +121,202 @@ void manejar_worker(t_log* logger, int fd_cliente, pthread_t thread_id) {
             paquete = recibir_paquete(logger, fd_cliente);
             
             if (paquete == NULL) {
-                log_error(logger, "Worker se desconectó inesperadamente durante ejecución de Query %d", 
-                          pcb_a_ejecutar->id_query);
+                log_error(logger, "Worker se desconectó inesperadamente durante ejecución de Query %d", pcb_a_ejecutar->id_query);
                 
-                // Manejar desconexión: finalizar query con error y notificar al Query_Control
-                pthread_mutex_lock(pcb_a_ejecutar->mutex);
-                pcb_a_ejecutar->result = strdup("ERROR: Worker desconectado durante ejecución");
-                pthread_cond_signal(pcb_a_ejecutar->cond);  // Despertar al thread del Query_Control
-                pthread_mutex_unlock(pcb_a_ejecutar->mutex);
-                
-                // Mover el PCB de EXEC a EXIT
-                pthread_mutex_lock(&MUTEX_COLA_EXEC);
-                int index = -1;
-                for (int i = 0; i < list_size(COLA_EXEC); i++) {
-                    if (list_get(COLA_EXEC, i) == pcb_a_ejecutar) { index = i; break; }
+                bool worker_debe_terminar = manejar_desconexion_worker(logger, fd_cliente, wi, pcb_a_ejecutar);
+
+                if (worker_debe_terminar) {
+                    liberar_conexion(logger, fd_cliente);
+                    return;
+                } else {
+                    break;
                 }
-                if (index != -1) {
-                    list_remove(COLA_EXEC, index);
-                }
-                pthread_mutex_unlock(&MUTEX_COLA_EXEC);
-                
-                pthread_mutex_lock(&MUTEX_COLA_EXIT);
-                list_add(COLA_EXIT, pcb_a_ejecutar);
-                pthread_mutex_unlock(&MUTEX_COLA_EXIT);
-                
-                // Guardar worker_id ANTES de desregistrar (ya que wi será liberado)
-                int worker_id_guardado = wi ? wi->worker_id : -1;
-                
-                // Marcar worker como desregistrado y cerrar
-                if (wi) {
-                    wi->ocupado = false;
-                    wi->pcb_actual = NULL;
-                }
-                desregistrar_worker(fd_cliente);
-                
-                // Log de desconexión con cantidad de workers restantes
-                pthread_mutex_lock(&MUTEX_WORKERS);
-                int cantidad_workers = list_size(WORKERS_CONECTADOS);
-                pthread_mutex_unlock(&MUTEX_WORKERS);
-                
-                log_info(logger, "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d", 
-                         worker_id_guardado, pcb_a_ejecutar->id_query, cantidad_workers);
-                
-                liberar_conexion(logger, fd_cliente);
-                return; // terminar hilo del worker
             }
-            
-            // Verificar qué tipo de mensaje recibimos
+
+            // 8.1 Validamos si recibimos un mensaje de lectura desde el WORKER
+            // En ese caso, lo reenviamos al QUERY CONTROL
+
             if (paquete->codigo_operacion == READ_RESPONSE) {
-                // Mensaje intermedio de lectura: reenviarlo al Query_Control
-                log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control", 
-                         pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
+                log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
                 enviar_paquete(logger, paquete, pcb_a_ejecutar->fd_query_control);
                 eliminar_paquete(paquete);
-                // Continuar esperando más mensajes
                 continue;
-            } else if (paquete->codigo_operacion == END || 
-                       paquete->codigo_operacion == PCB ||
-                       paquete->codigo_operacion == OPERATION_ERROR ||
-                       paquete->codigo_operacion == LIMITE_EXCEDIDO ||
-                       paquete->codigo_operacion == FILE_NO_ENCONTRADO ||
-                       paquete->codigo_operacion == FILE_EXISTENTE ||
-                       paquete->codigo_operacion == ESPACIO_INSUFICIENTE ||
-                       paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA ||
-                       paquete->codigo_operacion == PATH_NO_ENCONTRADO) {
-                // Mensaje final: salir del loop para procesar
+            }
+
+            // 8.2 Si no recibimos un READ_RESPONSE, entonces procesamos el resulado recibido
+
+            int resultado = procesar_respuesta_worker(logger, fd_cliente, wi, paquete, pcb_a_ejecutar);
+
+            eliminar_paquete(paquete);
+
+            if (resultado) {
                 query_finalizada = true;
             } else {
-                log_warning(logger, "Query %d: Mensaje inesperado del Worker (op_code=%d)", 
-                           pcb_a_ejecutar->id_query, paquete->codigo_operacion);
-                eliminar_paquete(paquete);
-                continue;
+                query_finalizada = false;
             }
         }
-
-        // Verificar qué tipo de respuesta final recibimos
-        if (paquete->codigo_operacion == END) {
-            // Query finalizó normalmente
-            log_info(logger, "## Se terminó la Query %d en el Worker %d", 
-                     pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-            
-            // TODO: Recibir el resultado final y notificar al Query_Control
-            // Por ahora simulamos un resultado exitoso
-            pthread_mutex_lock(pcb_a_ejecutar->mutex);
-            pcb_a_ejecutar->result = strdup("Query finalizada exitosamente");
-            pthread_cond_signal(pcb_a_ejecutar->cond);
-            pthread_mutex_unlock(pcb_a_ejecutar->mutex);
-
-            // Remover de EXEC y agregar a EXIT; marcar worker libre
-            pthread_mutex_lock(&MUTEX_COLA_EXEC);
-            int index = -1;
-            for (int i = 0; i < list_size(COLA_EXEC); i++) {
-                if (list_get(COLA_EXEC, i) == pcb_a_ejecutar) { index = i; break; }
-            }
-            if (index != -1) {
-                list_remove(COLA_EXEC, index);
-            }
-            pthread_mutex_unlock(&MUTEX_COLA_EXEC);
-
-            pthread_mutex_lock(&MUTEX_COLA_EXIT);
-            list_add(COLA_EXIT, pcb_a_ejecutar);
-            pthread_mutex_unlock(&MUTEX_COLA_EXIT);
-
-            // Cancelar aging ahora que la query pasa a EXIT
-            cancelar_aging_por_pcb(pcb_a_ejecutar);
-
-            if (wi) {
-                wi->ocupado = false;
-                wi->pcb_actual = NULL;
-            }
-        } else if (paquete->codigo_operacion == OPERATION_ERROR ||
-                   paquete->codigo_operacion == LIMITE_EXCEDIDO ||
-                   paquete->codigo_operacion == FILE_NO_ENCONTRADO ||
-                   paquete->codigo_operacion == FILE_EXISTENTE ||
-                   paquete->codigo_operacion == ESPACIO_INSUFICIENTE ||
-                   paquete->codigo_operacion == ESCRITURA_NO_PERMITIDA ||
-                   paquete->codigo_operacion == PATH_NO_ENCONTRADO
-                ) {
-            // Query finalizó con error
-            switch(paquete->codigo_operacion) {
-                case LIMITE_EXCEDIDO:
-                    log_error(logger, "## Query %d: ERROR - Lectura/Escritura fuera de límite (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-                    break;
-                case FILE_NO_ENCONTRADO:
-                    log_error(logger, "## Query %d: ERROR - File/Tag no encontrado (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-                    break;
-                case FILE_EXISTENTE:
-                    log_error(logger, "## Query %d: ERROR - File/Tag ya existe (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-                    break;
-                case ESPACIO_INSUFICIENTE:
-                    log_error(logger, "## Query %d: ERROR - Espacio insuficiente en Storage (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-                    break;
-                case ESCRITURA_NO_PERMITIDA:
-                    log_error(logger, "## Query %d: ERROR - Escritura no permitida (File:Tag COMMITED) (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-                    break;
-                case PATH_NO_ENCONTRADO:
-                    log_error(logger, "## Query %d: ERROR - Path no encontrado (Worker %d)", pcb_a_ejecutar->id_query, wi ? wi->worker_id : -1);
-                    break;
-                default:
-                    log_error(logger, "## Query %d: ERROR - Fallo de operación (op_code=%d) (Worker %d)", pcb_a_ejecutar->id_query, paquete->codigo_operacion, wi ? wi->worker_id : -1);
-                    break;
-            }
-
-            // Despertar al Query_Control con un marcador simple de error
-            pthread_mutex_lock(pcb_a_ejecutar->mutex);
-            if (pcb_a_ejecutar->result) free(pcb_a_ejecutar->result);
-            pcb_a_ejecutar->result = strdup(storage_error_to_string(paquete->codigo_operacion));
-            pthread_cond_signal(pcb_a_ejecutar->cond);
-            pthread_mutex_unlock(pcb_a_ejecutar->mutex);
-
-            // Remover de EXEC y agregar a EXIT; marcar worker libre
-            pthread_mutex_lock(&MUTEX_COLA_EXEC);
-            int index = -1;
-            for (int i = 0; i < list_size(COLA_EXEC); i++) {
-                if (list_get(COLA_EXEC, i) == pcb_a_ejecutar) { index = i; break; }
-            }
-            if (index != -1) {
-                list_remove(COLA_EXEC, index);
-            }
-            pthread_mutex_unlock(&MUTEX_COLA_EXEC);
-
-            pthread_mutex_lock(&MUTEX_COLA_EXIT);
-            list_add(COLA_EXIT, pcb_a_ejecutar);
-            pthread_mutex_unlock(&MUTEX_COLA_EXIT);
-
-            if (wi) {
-                wi->ocupado = false;
-                wi->pcb_actual = NULL;
-            }
-            // Cancelar aging si corresponde
-            cancelar_aging_por_pcb(pcb_a_ejecutar);
-        } else if (paquete->codigo_operacion == PCB) {
-            // Query fue desalojada, el Worker devuelve el PC actualizado
-            uint32_t nuevo_pc = recv_valor_numerico(logger, paquete);
-            log_info(logger, "## Se desaloja la Query %d (%d) del Worker %d - Motivo: PRIORIDAD", 
-                     pcb_a_ejecutar->id_query, pcb_a_ejecutar->prioridad, wi ? wi->worker_id : -1);
-            
-            log_debug(logger, "PC actualizado: %u -> %u", 
-                      pcb_a_ejecutar->program_counter, nuevo_pc);
-            
-            // Actualizar el PC en el PCB
-            pcb_a_ejecutar->program_counter = nuevo_pc;
-
-            // Mover de EXEC a READY para replanificar
-            pthread_mutex_lock(&MUTEX_COLA_EXEC);
-            int index = -1;
-            for (int i = 0; i < list_size(COLA_EXEC); i++) {
-                if (list_get(COLA_EXEC, i) == pcb_a_ejecutar) { index = i; break; }
-            }
-            if (index != -1) {
-                list_remove(COLA_EXEC, index);
-            }
-            pthread_mutex_unlock(&MUTEX_COLA_EXEC);
-
-            // Volver a READY
-            pcb_a_ejecutar->estado = READY;
-            pcb_a_ejecutar->tiempo_ingreso_ready = time(NULL);  // Reset timestamp para aging
-            pthread_mutex_lock(&MUTEX_COLA_READY);
-            list_add(COLA_READY, pcb_a_ejecutar);
-            pthread_mutex_unlock(&MUTEX_COLA_READY);
-
-            // Reanudar aging para esta PCB si corresponde
-            iniciar_aging_por_pcb(pcb_a_ejecutar);
-
-            // Señalizar que hay trabajo disponible para otro Worker
-            sem_post(&SEM_TRABAJO_DISPONIBLE);
-            // Este worker queda libre para otra asignación
-            if (wi) {
-                wi->ocupado = false;
-                wi->pcb_actual = NULL;
-            }
-        } else {
-            log_warning(logger, "Respuesta inesperada del Worker: op_code=%s", storage_error_to_string(paquete->codigo_operacion));
-        }
-
-        eliminar_paquete(paquete);
-    } // while
+    }
 }
 
+bool manejar_desconexion_worker(t_log* logger, int fd_cliente, t_worker_info* wi, t_pcb_query* pcb) {
+    
+    int worker_id_guardado = wi ? wi->worker_id : -1;
+
+    log_error(logger, "Worker se desconectó inesperadamente durante ejecución de Query %d (Worker %d)", pcb ? pcb->id_query : -1, worker_id_guardado);
+
+    if (pcb) {
+        notificar_resultado_a_query_control(logger, pcb, "ERROR: Worker desconectado durante ejecución");
+        // Movemos la query de EXEC a EXIT
+        remover_pcb_de_exit(pcb);
+        agregar_pcb_a_exit(pcb);
+    }
+
+    // Marcar worker libre y desregistrar
+    if (wi) {
+        wi->ocupado = false;
+        wi->pcb_actual = NULL;
+    }
+
+    desregistrar_worker(fd_cliente);
+
+    // Log cantidad de workers restantes
+    pthread_mutex_lock(&MUTEX_WORKERS);
+    int cantidad_workers = list_size(WORKERS_CONECTADOS);
+    pthread_mutex_unlock(&MUTEX_WORKERS);
+
+    log_info(logger, "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d", worker_id_guardado, pcb ? pcb->id_query : -1, cantidad_workers);
+
+    return true;
+}
+
+void notificar_resultado_a_query_control(t_log* logger, t_pcb_query* pcb, const char* result_str) {
+    
+    if (!pcb) return;
+    
+    pthread_mutex_lock(pcb->mutex);
+    
+    if (pcb->result) {
+        free(pcb->result);
+        pcb->result = NULL;
+    }
+    pcb->result = result_str ? strdup(result_str) : NULL;
+    pthread_cond_signal(pcb->cond);
+    pthread_mutex_unlock(pcb->mutex);
+    
+    // No mandar respuesta por socket acá: quien creó el PCB (manejar_query_control) enviará el resultado cuando se despierte.
+    log_debug(logger, "MASTER notifica a Query %d con resultado: %s", pcb->id_query, pcb->result ? pcb->result : "NULL");
+}
+
+int procesar_respuesta_worker(t_log* logger, int fd_cliente, t_worker_info* wi, t_paquete* paquete, t_pcb_query* pcb) {
+
+    if (!paquete || !pcb) return 1; // nada que hacer -> worker libre
+
+    int op = paquete->codigo_operacion;
+
+    if (op == END) {
+        log_info(logger, "## Se terminó la Query %d en el Worker %d", pcb->id_query, wi ? wi->worker_id : -1);
+        notificar_resultado_a_query_control(logger, pcb, "Query finalizada exitosamente");
+        finalizar_query(wi, pcb);
+        return 1;
+    }
+
+    // Manejamos errores que arroja el STORAGE al WORKER y el WORKER le manda al MASTER
+    if (op == OPERATION_ERROR ||
+        op == LIMITE_EXCEDIDO ||
+        op == FILE_NO_ENCONTRADO ||
+        op == FILE_EXISTENTE ||
+        op == ESPACIO_INSUFICIENTE ||
+        op == ESCRITURA_NO_PERMITIDA ||
+        op == PATH_NO_ENCONTRADO) {
+
+        // Log según tipo
+        switch(op) {
+            case LIMITE_EXCEDIDO:
+                log_error(logger, "## Query %d: ERROR - Lectura/Escritura fuera de límite (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            case FILE_NO_ENCONTRADO:
+                log_error(logger, "## Query %d: ERROR - File/Tag no encontrado (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            case FILE_EXISTENTE:
+                log_error(logger, "## Query %d: ERROR - File/Tag ya existe (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            case ESPACIO_INSUFICIENTE:
+                log_error(logger, "## Query %d: ERROR - Espacio insuficiente en Storage (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            case ESCRITURA_NO_PERMITIDA:
+                log_error(logger, "## Query %d: ERROR - Escritura no permitida (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            case PATH_NO_ENCONTRADO:
+                log_error(logger, "## Query %d: ERROR - Path no encontrado (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            default:
+                log_error(logger, "## Query %d: ERROR - Fallo de operación (op_code=%d) (Worker %d)", pcb->id_query, op, wi ? wi->worker_id : -1);
+                break;
+        }
+
+        // Notificar resultado de error al QUERY CONTROL
+        const char* err_str = storage_error_to_string(op);
+        notificar_resultado_a_query_control(logger, pcb, err_str);
+
+        finalizar_query(wi, pcb);
+        return 1;
+    }
+
+    // Desalojo por prioridad: Worker devuelve PCB con nuevo program_counter
+    if (op == PCB) {
+        uint32_t nuevo_pc = recv_valor_numerico(logger, paquete);
+        
+        log_info(logger, "## Se desaloja la Query %d (Prioridad: %d) del Worker %d - Motivo: PRIORIDAD", pcb->id_query, pcb->prioridad, wi ? wi->worker_id : -1);
+
+        log_debug(logger, "PC actualizado: %u -> %u", pcb->program_counter, nuevo_pc);
+
+        // Actualizar PC en el PCB
+        pcb->program_counter = nuevo_pc;
+
+        // Mover la Query de EXEC
+        remover_pcb_de_exit(pcb);
+
+        // Mover la Query a READY para replanificar
+        pcb->estado = READY;
+        pcb->tiempo_ingreso_ready = time(NULL);
+        pthread_mutex_lock(&MUTEX_COLA_READY);
+        list_add(COLA_READY, pcb);
+        pthread_mutex_unlock(&MUTEX_COLA_READY);
+
+        // Reanudar aging si corresponde
+        if (AGING_HABILITADO) iniciar_aging_por_pcb(pcb);
+
+        // Señalizar que hay trabajo disponible (para otros workers)
+        sem_post(&SEM_TRABAJO_DISPONIBLE);
+
+        // Este worker queda libre para otra asignación
+        if (wi) liberar_worker(wi);
+
+        return 1; // worker quedó libre (no continuar con la query)
+    }
+
+    // Por defecto: mensaje inesperado que no deberia llegar acá
+    log_warning(logger, "Respuesta inesperada del Worker: op_code = %d (Query %d)", op, pcb->id_query);
+    return 1;
+
+}
+
+void liberar_worker(t_worker_info* worker) {
+    if (!worker) return;
+    worker->ocupado = false;
+    worker->pcb_actual = NULL;
+}
+
+void finalizar_query(t_worker_info* wi, t_pcb_query* pcb) {
+    // Quitar de EXEC (si estaba)
+    remover_pcb_de_exec(pcb);
+
+    // Pasar a EXIT
+    agregar_pcb_a_exit(pcb);
+
+    // Cancelar aging si corresponde
+    cancelar_aging_por_pcb(pcb);
+
+    // Marcar worker libre
+    if (wi) liberar_worker(wi);
+}

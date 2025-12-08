@@ -25,4 +25,10 @@ void pausar_aging_por_pcb(t_pcb_query* pcb);
 void cancelar_aging_por_pcb(t_pcb_query* pcb);
 void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready);
 
+// Funciones para mover PCBs de estados
+void remover_pcb_de_exec(t_pcb_query* pcb);
+void remover_pcb_de_exit(t_pcb_query* pcb);
+void agregar_pcb_a_exit(t_pcb_query* pcb);
+void remover_pcb_de_ready(t_pcb_query* pcb);
+
 #endif // PLANIFICADOR_H_

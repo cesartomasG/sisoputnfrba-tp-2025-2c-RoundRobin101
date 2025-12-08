@@ -9,9 +9,8 @@
 extern t_log* logger;
 
 t_pcb_query* planificador_fifo(t_list* cola_ready) {
-    // En una t_list, el primer elemento (índice 0) es el FIFO.
-    // list_remove_element(cola_ready, pcb) no existe, usamos list_remove(index).
 
+    // Si la cola está vacía, no hay nada para planificar
     if (list_is_empty(cola_ready)) {
         return NULL;
     }
@@ -21,12 +20,16 @@ t_pcb_query* planificador_fifo(t_list* cola_ready) {
 }
 
 t_pcb_query* planificador_prioridad(t_list* cola_ready) {
-    if (list_is_empty(cola_ready)) return NULL;
+    
+    // Si la cola está vacía, no hay nada para planificar
+    if (list_is_empty(cola_ready)) {
+        return NULL;
+    }
 
     t_pcb_query* mejor_pcb = NULL;
     int indice_a_remover = -1;
 
-    // Encontrar el PCB con la mejor prioridad (el menor valor)
+    // Buscar el PCB con la mejor prioridad (el menor valor)
     for (int i = 0; i < list_size(cola_ready); i++) {
         t_pcb_query* pcb_actual = list_get(cola_ready, i);
 
@@ -45,6 +48,7 @@ t_pcb_query* planificador_prioridad(t_list* cola_ready) {
 
 // Función auxiliar para verificar si el socket sigue conectado
 static bool socket_esta_conectado(int fd_socket) {
+    
     char buffer;
     int result = recv(fd_socket, &buffer, 1, MSG_PEEK | MSG_DONTWAIT);
     
@@ -67,16 +71,22 @@ static bool socket_esta_conectado(int fd_socket) {
 
 // Hilo de aging por PCB: incrementa o decrementa prioridad mientras aging_active == 1
 static void* pcb_aging_thread(void* arg) {
+    
     t_pcb_query* pcb = (t_pcb_query*)arg;
+    
     while (1) {
+        
         pthread_mutex_lock(&pcb->aging_mtx);
+        // Esperamos a que el AGING se active o se cancele
         while (!pcb->aging_active && !pcb->aging_cancel) {
             pthread_cond_wait(&pcb->aging_cv, &pcb->aging_mtx);
         }
+        
         if (pcb->aging_cancel) {
             pthread_mutex_unlock(&pcb->aging_mtx);
             break;
         }
+        
         pthread_mutex_unlock(&pcb->aging_mtx);
 
         // Cuando está activo, aplicar aging: reducir prioridad (mejor) si es posible
@@ -85,19 +95,28 @@ static void* pcb_aging_thread(void* arg) {
             usleep(1000 * 100);
             continue;
         }
+        
+        // Confirmamos que el PCB sigue en READY
+
         pthread_mutex_lock(&MUTEX_COLA_READY);
-        // confirmar que pcb sigue en READY
+
         bool sigue_en_ready = false;
+        
         for (int i = 0; i < list_size(COLA_READY); i++) {
-            if (list_get(COLA_READY, i) == pcb) { sigue_en_ready = true; break; }
+            if (list_get(COLA_READY, i) == pcb) {
+                sigue_en_ready = true;
+                break;
+            }
         }
         pthread_mutex_unlock(&MUTEX_COLA_READY);
 
-         if (sigue_en_ready && pcb->prioridad > 0) {
+        if (sigue_en_ready && pcb->prioridad > 0) {
             int anterior = pcb->prioridad;
             pcb->prioridad--;
             pcb->tiempo_ingreso_ready = time(NULL);
-            log_info(logger, "## Aging (PCB %d): %d -> %d", pcb->id_query, anterior, pcb->prioridad);
+            
+            // LOG OBLIGATORIO - CAMBIO DE PRIORIDAD DE QUERY
+            log_info(logger, "## Query %d - Cambio de prioridad por AGING: %d - %d", pcb->id_query, anterior, pcb->prioridad);
             
             // *** NUEVO: Verificar si puede desalojar ***
             verificar_desalojo_por_prioridad(pcb);
@@ -275,7 +294,7 @@ void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready) {
     if (peor_exec != NULL && pcb_ready->prioridad < peor_exec->prioridad) {
         // Buscar el worker que ejecuta peor_exec
         int fd_worker_a_desalojar = -1;
-        int worker_id_a_desalojar = -1;
+        //int worker_id_a_desalojar = -1;
         
         pthread_mutex_lock(&MUTEX_WORKERS);
         for (int i = 0; i < list_size(WORKERS_CONECTADOS); i++) {
@@ -283,7 +302,7 @@ void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready) {
             if (wi->ocupado && wi->pcb_actual != NULL && 
                 wi->pcb_actual->id_query == peor_exec->id_query) {
                 fd_worker_a_desalojar = wi->fd_worker;
-                worker_id_a_desalojar = wi->worker_id;
+                //worker_id_a_desalojar = wi->worker_id;
                 break;
             }
         }
@@ -299,4 +318,76 @@ void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready) {
             solicitar_desalojo_a_worker(logger, fd_worker_a_desalojar);
         }
     }
+}
+
+// Funciones auxiliares para mover PCBS entre estados
+
+void remover_pcb_de_exec(t_pcb_query* pcb) {
+
+    pthread_mutex_lock(&MUTEX_COLA_EXEC);
+    
+    int idx = -1;
+    int cant = list_size(COLA_EXEC);
+
+    for (int i = 0; i < cant; i++) {
+        if (list_get(COLA_EXEC, i) == pcb) {
+            idx = i;
+            break;
+        }
+    }
+
+    if (idx != -1) {
+        list_remove(COLA_EXEC, idx);
+    }
+
+    pthread_mutex_unlock(&MUTEX_COLA_EXEC);
+}
+
+void agregar_pcb_a_exit(t_pcb_query* pcb) {
+    pthread_mutex_lock(&MUTEX_COLA_EXIT);
+    list_add(COLA_EXIT, pcb);
+    pthread_mutex_unlock(&MUTEX_COLA_EXIT);
+}
+
+void remover_pcb_de_exit(t_pcb_query* pcb) {
+    
+    pthread_mutex_lock(&MUTEX_COLA_EXIT);
+
+    int idx = -1;
+    int cant = list_size(COLA_EXIT);
+
+    for (int i = 0; i < cant; i++) {
+        if (list_get(COLA_EXIT, i) == pcb) {
+            idx = i;
+            break;
+        }
+    }
+
+    if (idx != -1) {
+        list_remove(COLA_EXIT, idx);
+    }
+
+    pthread_mutex_unlock(&MUTEX_COLA_EXIT);
+}
+
+void remover_pcb_de_ready(t_pcb_query* pcb) {
+
+    pthread_mutex_lock(&MUTEX_COLA_READY);
+
+    int idx = -1;
+    int cant = list_size(COLA_READY);
+
+    for (int i = 0; i < cant; i++) {
+        if (list_get(COLA_READY, i) == pcb) {
+            idx = i;
+            break;
+        }
+    }
+
+    if (idx != -1) {
+        list_remove(COLA_READY, idx);
+        //log_debug(logger, "Query %d: Removida de READY por cancelación", pcb->id_query);
+    }
+
+    pthread_mutex_unlock(&MUTEX_COLA_READY);
 }
