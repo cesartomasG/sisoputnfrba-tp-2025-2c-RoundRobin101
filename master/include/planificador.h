@@ -23,12 +23,19 @@ void* thread_monitor_master(void* arg);
 void iniciar_aging_por_pcb(t_pcb_query* pcb);
 void pausar_aging_por_pcb(t_pcb_query* pcb);
 void cancelar_aging_por_pcb(t_pcb_query* pcb);
-void verificar_desalojo_por_prioridad(t_pcb_query* pcb_ready);
 
-// Funciones para mover PCBs de estados
+// Evaluación de desalojo
+bool evaluar_desalojo();
+bool puede_desalojar_pcb(t_pcb_query* pcb);
+
+// Funciones auxiliares para PCBs en estados
+void agregar_pcb_a_exec(t_pcb_query* pcb);
 void remover_pcb_de_exec(t_pcb_query* pcb);
-void remover_pcb_de_exit(t_pcb_query* pcb);
 void agregar_pcb_a_exit(t_pcb_query* pcb);
+void remover_pcb_de_exit(t_pcb_query* pcb);
+void agregar_pcb_a_ready(t_pcb_query* pcb);
 void remover_pcb_de_ready(t_pcb_query* pcb);
+t_pcb_query* obtener_mejor_pcb_en_ready();
+t_pcb_query* obtener_peor_pcb_en_exec();
 
 #endif // PLANIFICADOR_H_

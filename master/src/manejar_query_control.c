@@ -3,9 +3,11 @@
 #include "manejar_worker.h"
 #include <string.h>
 
+// ========== FUNCION PRINCIPAL ==========
+
 void manejar_query_control(t_log* logger, int fd_cliente) {
     
-    log_debug(logger, "Se conectó un Query_Control. Asignando ID y procesando PCB.");
+    log_debug(logger, "Se conectó un Query Control. Asignando ID y procesando PCB.");
 
     // 1. Creación e inicialización del PCB
 
@@ -92,6 +94,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     int cantidad_workers = list_size(WORKERS_CONECTADOS);
     pthread_mutex_unlock(&MUTEX_WORKERS);
     
+    // LOG OBLIGATORIO - CONEXIÓN DE QUERY CONTROL
     log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - ID asignado: %d. Nivel multiprocesamiento %d", pcb->path_archivo_query, pcb->prioridad, pcb->id_query, cantidad_workers);
 
     // 5. Registramos PCB para detectar desconexiones
@@ -105,12 +108,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     
     // 6. Ingresamos el PCB a READY
 
-    agregar_a_cola_ready(pcb);
-
-    // Si el algoritmo de planificación lo permite, activamos el AGING por PCB
-    if (AGING_HABILITADO) {
-        iniciar_aging_por_pcb(pcb);
-    }
+    agregar_pcb_a_ready(pcb);
 
     // 7. En caso de usar PRIORIDADES, evaluamos desalojo de query
 
@@ -120,21 +118,23 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
         bool hay_worker_libre = existe_worker_libre();
 
         if(!hay_worker_libre) {
-            t_pcb_query* peor_exec = obtener_peor_pcb_en_exec();
+            extern bool evaluar_desalojo();
+            bool se_desaloja = evaluar_desalojo();
 
-            if (peor_exec && pcb->prioridad < peor_exec->prioridad) {
-                int fd_worker_a_desalojar = obtener_fd_worker_de_pcb(peor_exec);
-
-                if(fd_worker_a_desalojar != -1){
-                    log_debug(logger, "Desalojo proactivo: Query %d (Prioridad = %d) desalojará a Query %d (Prioridad = %d)", pcb->id_query, pcb->prioridad, peor_exec->id_query, peor_exec->prioridad);
-                
-                    solicitar_desalojo_a_worker(logger, fd_worker_a_desalojar);
-                }
+            // Iniciamos AGING solo si no se logró desalojar
+            if (!se_desaloja && AGING_HABILITADO) {
+                log_debug(logger, "Query %d: No se ha podido desalojar con prioridad %d. Iniciando aging.", pcb->id_query, pcb->prioridad);
+                iniciar_aging_por_pcb(pcb);
+            } else if (se_desaloja) {
+                log_debug(logger, "Query %d: Desalojo exitoso, no se inicia aging", pcb->id_query);
             }
+        } else {
+            // Si hay worker libre, esta query será tomada inmediatamente, por lo cual no iniciamos aging
+            log_debug(logger, "Query %d: No se inicia aging ya que hay Worker libre", pcb->id_query);
         }
     }
 
-    // 7. Esperamos resultado del WORKER
+    // 8. Esperamos resultado del WORKER
     // Mientras no tenga respuesta, libera el mutex y espera señal. Al despertar, toma el mutex.
     pthread_mutex_lock(pcb->mutex);
     while (pcb->result == NULL) {
@@ -142,11 +142,11 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     }
     pthread_mutex_unlock(pcb->mutex);
 
-    // 8. Enviamos resultado al Query Control
+    // 9. Enviamos resultado al Query Control
     log_debug(logger, "[MASTER] respuesta del WORKER: %s.", pcb->result);
     send_query_result(logger, fd_cliente, pcb->result);
 
-    // 9. Desregistramos y logueamos desconexión
+    // 10. Desregistramos y logueamos desconexión
     
     // Remover del diccionario de mapeo
     char fd_str_final[12];
@@ -160,13 +160,14 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     int cantidad_workers_final = list_size(WORKERS_CONECTADOS);
     pthread_mutex_unlock(&MUTEX_WORKERS);
     
+    // LOG OBLIGATORIO - DESCONEXIÓN DE QUERY CONTROL
     log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", pcb->id_query, pcb->prioridad, cantidad_workers_final);
 
-    // 10. Removemos el PCB de la COLA_EXIT si fue agregado por el WORKER
+    // 11. Removemos el PCB de la COLA_EXIT si fue agregado por el WORKER
 
     remover_pcb_de_exit(pcb);
 
-    // 11. Limpieza final de recursos
+    // 12. Limpieza final de recursos
 
     pthread_cond_destroy(cond_proceso);
     free(cond_proceso);
@@ -188,17 +189,6 @@ int obtener_proximo_id_query() {
     pthread_mutex_unlock(&mutex_query_id);
     
     return nuevo_id;
-}
-
-void agregar_a_cola_ready(t_pcb_query* pcb) {
-    // Marcar timestamp de ingreso a READY para aging
-    pcb->tiempo_ingreso_ready = time(NULL);
-    
-    pthread_mutex_lock(&MUTEX_COLA_READY);
-    list_add(COLA_READY, pcb);
-    pthread_mutex_unlock(&MUTEX_COLA_READY);
-
-    sem_post(&SEM_TRABAJO_DISPONIBLE); 
 }
 
 // Función para cancelar una query cuando el Query_Control se desconecta
@@ -254,31 +244,15 @@ bool existe_worker_libre() {
     for (int i = 0; i < cant; i++) {
         t_worker_info* wi = list_get(WORKERS_CONECTADOS, i);
         if (!wi->ocupado) {
+            printf("Worker %d libre", wi->worker_id);
             hay_libre = true;
             break;
         }
     }
 
+    printf("No hay Workers libres");
     pthread_mutex_unlock(&MUTEX_WORKERS);
     return hay_libre;
-}
-
-t_pcb_query* obtener_peor_pcb_en_exec() {
-    pthread_mutex_lock(&MUTEX_COLA_EXEC);
-
-    t_pcb_query* peor = NULL;
-    int cant = list_size(COLA_EXEC);
-
-    for (int i = 0; i < cant; i++) {
-        t_pcb_query* pcb = list_get(COLA_EXEC, i);
-
-        if (peor == NULL || pcb->prioridad > peor->prioridad) {
-            peor = pcb;
-        }
-    }
-
-    pthread_mutex_unlock(&MUTEX_COLA_EXEC);
-    return peor;
 }
 
 int obtener_fd_worker_de_pcb(t_pcb_query* pcb) {

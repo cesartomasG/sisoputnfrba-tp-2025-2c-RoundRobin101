@@ -91,7 +91,8 @@ int main(int argc, char* argv[]) {
     char* tiempo_aging;
 
     if (argc != 2) {
-        fprintf(stderr, "Uso: %s <archivo_config>\n", argv[0]);
+        printf("Error al inicializar el módulo Master. Cantidad incorrecta de argumentos.\n");
+        printf("Uso correcto: %s <archivo_config> <worker_id>\n", argv[0]);
         return EXIT_FAILURE;
     }
     char *archivo_config = argv[1];

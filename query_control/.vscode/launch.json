@@ -9,7 +9,7 @@
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
       "args": [ 
                 "queryControl.config", 
-                "prueba1/FIFO_1", 
+                "prueba1/AGING_1", 
                 "4"
               ],
       "stopAtEntry": false,
@@ -37,7 +37,7 @@
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
       "args": [ 
                 "queryControl.config", 
-                "prueba1/FIFO_2", 
+                "prueba1/AGING_2", 
                 "3"
               ],
       "stopAtEntry": false,
@@ -65,7 +65,7 @@
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
       "args": [
                 "queryControl.config", 
-                "prueba1/FIFO_3", 
+                "prueba1/AGING_3", 
                 "5"
               ],
       "stopAtEntry": false,
@@ -93,7 +93,7 @@
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
       "args": [
                 "queryControl.config", 
-                "prueba1/FIFO_4", 
+                "prueba1/AGING_4", 
                 "1"
               ],
       "stopAtEntry": false,
