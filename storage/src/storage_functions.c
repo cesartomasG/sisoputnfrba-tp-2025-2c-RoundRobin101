@@ -493,8 +493,14 @@ int hash_index_remove(const char* punto_montaje, int bloque_fisico, t_log* logge
         write_count++;
     }
     int r = escribir_hash_index(punto_montaje, logger, bloques, hashes, write_count);
-    // liberar solo los remanentes NO movidos y NO NULL
+    /*// liberar solo los remanentes NO movidos y NO NULL
     for (int i = write_count; i < count; i++) {
+        if (hashes[i] != NULL)
+            free(hashes[i]);
+    }*/
+
+    // liberar TODOS los hashes duplicados
+    for (int i = 0; i < count; i++) {
         if (hashes[i] != NULL)
             free(hashes[i]);
     }

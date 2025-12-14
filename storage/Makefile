@@ -58,12 +58,7 @@ TEST_OBJS = $(filter-out $(TEST_EXCLUDE), $(TESTS_C)) $(patsubst src/%.c,obj/%.o
 TEST = bin/$(NAME)_tests
 
 .PHONY: all
-all: debug
-
-.PHONY: debug
-debug: CFLAGS = $(CDEBUG) -fsanitize=address -fno-omit-frame-pointer
-debug: LDFLAGS += -fsanitize=address
-debug: $(OUT)
+all: release
 
 .PHONY: release
 release: CFLAGS = $(CRELEASE)

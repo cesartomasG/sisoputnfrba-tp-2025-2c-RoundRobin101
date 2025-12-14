@@ -171,12 +171,25 @@ void destruir_worker(t_worker* worker) {
     
     log_info(worker->logger, "Finalizando Worker %d", worker->worker_id);
 
+    // Señalizar que debe terminar
     worker->ejecutando = false;
 
-    // Si existe, cancelamos el hilo que escucha los mensajes del Master
+    // Despertar el thread si está esperando en la condición
+    if (worker->estado) {
+        pthread_mutex_lock(&worker->estado->mutex);
+        pthread_cond_signal(&worker->estado->cond_pcb);
+        pthread_mutex_unlock(&worker->estado->mutex);
+    }
+
+    // Cerrar el socket para desbloquear recibir_paquete()
+    if (worker->master_socket >= 0) {
+        shutdown(worker->master_socket, SHUT_RDWR);
+    }
+
+    // Esperar a que el thread termine limpiamente
     if (worker->thread_escuchador) {
-        pthread_cancel(worker->thread_escuchador);
         pthread_join(worker->thread_escuchador, NULL);
+        log_trace(worker->logger, "Thread escuchador finalizado correctamente");
     }
     
     if (worker->master_socket >= 0) {

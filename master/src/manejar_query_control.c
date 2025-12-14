@@ -174,6 +174,7 @@ void manejar_query_control(t_log* logger, int fd_cliente) {
     pthread_mutex_destroy(mutex_proceso);
     free(mutex_proceso);
     if (pcb->result) free(pcb->result);
+    if (pcb->path_archivo_query) free(pcb->path_archivo_query);
     free(pcb);
 
     liberar_conexion(logger, fd_cliente);

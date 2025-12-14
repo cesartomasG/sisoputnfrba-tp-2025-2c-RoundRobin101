@@ -11,7 +11,7 @@ t_instruccion* parsear_instruccion(char* linea) {
     // Eliminar espacios y saltos de línea
     char* linea_limpia = strdup(linea);
     string_trim(&linea_limpia);
-    
+
     if (strlen(linea_limpia) == 0){
         free(linea_limpia);
         return NULL;
@@ -126,6 +126,7 @@ t_instruccion* parsear_instruccion(char* linea) {
     
     string_iterate_lines(tokens, (void*)free);
     free(tokens);
+    free(linea_limpia);
     
     return inst;
 }
