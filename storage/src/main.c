@@ -45,7 +45,8 @@ void* manejar_cliente(void* arg) {
     worker_count++;
     pthread_mutex_unlock(&worker_mutex);
     
-    log_info(logger, "##Se conecta el Worker %u - Cantidad de Workers: %d", worker_id, worker_count);
+    // LOG OBLIGATORIO - CONEXIÓN DE WORKER
+    log_info(logger, "## Se conecta el Worker %u - Cantidad de Workers: %d", worker_id, worker_count);
     
     while (1) {
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
@@ -66,7 +67,8 @@ void* manejar_cliente(void* arg) {
     pthread_mutex_lock(&worker_mutex);
     worker_count--;
     pthread_mutex_unlock(&worker_mutex);
-    log_info(logger, "##Se desconecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
+    // LOG OBLIGATORIO - DESCONEXIÓN DE WORKER
+    log_info(logger, "## Se desconecta el Worker %d - Cantidad de Workers: %d", worker_id, worker_count);
     liberar_conexion(logger, fd_cliente);
     return NULL;
 }

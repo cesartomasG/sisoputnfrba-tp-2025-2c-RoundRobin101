@@ -148,7 +148,8 @@ int storage_handle_create(t_log* logger, int socket_cliente, t_paquete* paquete)
         return -1;
     }
     
-    log_info(logger, "##%u - File Creado %s:%s", query_id, file, tag);
+    // LOG OBLIGATORIO - FILE CREADO
+    log_info(logger, "## Query %u - File Creado %s:%s", query_id, file, tag);
     
     // Liberar lock granular
     storage_release_file_tag_lock(file, tag, lock);
@@ -169,8 +170,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
     char* tag = buffer_read_string(paquete->buffer, &offset);
     uint32_t tamanio_nuevo = buffer_read_uint32(paquete->buffer, &offset);
     
-    log_info(logger, "## Query %u - TRUNCATE: %s:%s tamaño_nuevo=%u", 
-             query_id, file, tag, tamanio_nuevo);
+    log_info(logger, "## Query %u - TRUNCATE: %s:%s tamaño_nuevo=%u", query_id, file, tag, tamanio_nuevo);
     
     // Adquirir lock granular para este File:Tag
     pthread_mutex_t* lock = storage_acquire_file_tag_lock(file, tag);
@@ -235,9 +235,9 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
             char ruta_fisico[PATH_MAX];
             ruta_bloque_fisico(ruta_fisico, sizeof(ruta_fisico), punto_montaje_global, 0);
             if (link(ruta_fisico, ruta_logico)==-1) {
-                log_warning(logger, "##%u - No se pudo crear hard link expansion bloque %d: %s", query_id, i, strerror(errno));
+                log_warning(logger, "## Query %u - No se pudo crear hard link expansion bloque %d: %s", query_id, i, strerror(errno));
             } else {
-                log_info(logger, "##%u - %s:%s Hard link expansión bloque lógico %d -> físico 0", query_id, file, tag, i);
+                log_info(logger, "## Query %u - %s:%s Hard link expansión bloque lógico %d -> físico 0", query_id, file, tag, i);
             }
         }
         meta->cantidad_bloques = bloques_necesarios;
@@ -249,7 +249,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
             char ruta_logico[PATH_MAX];
             ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, i);
             unlink(ruta_logico);
-            log_info(logger, "##%u - %s:%s Se eliminó hard link reducción bloque lógico %d -> físico %d", query_id, file, tag, i, bf);
+            log_info(logger, "## Query %u - %s:%s Se eliminó hard link reducción bloque lógico %d -> físico %d", query_id, file, tag, i, bf);
             int nlink = physical_block_nlink(punto_montaje_global, bf, logger);
             if (nlink == 1) { // solo queda el archivo físico
                 storage_lock_bitmap();
@@ -258,7 +258,7 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
                 storage_lock_hash();
                 hash_index_remove(punto_montaje_global, bf, logger);
                 storage_unlock_hash();
-                log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bf);
+                log_info(logger, "## Query %u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bf);
             }
         }
         // Reducir array
@@ -277,8 +277,8 @@ int storage_handle_truncate(t_log* logger, int socket_cliente, t_paquete* paquet
     // Guardar metadata actualizada
     metadata_escribir(punto_montaje_global, file, tag, meta, logger);
     
-    log_info(logger, "##%u - File Truncado %s:%s - Tamaño: %u", 
-             query_id, file, tag, tamanio_nuevo);
+    // LOG OBLIGATORIO - FILE TRUNCADO
+    log_info(logger, "## Query %u - File Truncado %s:%s - Tamaño: %u", query_id, file, tag, tamanio_nuevo);
     
     // Liberar lock granular
     storage_release_file_tag_lock(file, tag, lock);
@@ -451,7 +451,8 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete){
         // CASO 1: Deduplicación - Ya existe otro bloque con el mismo contenido
         bloque_fisico = bloque_existente;
         necesita_escritura = false; // No escribimos, solo re-linkeamos
-        log_info(logger, "## Query %u - %s:%s Bloque Lógico %u deduplicado: %d -> %d", query_id, file, tag, direccion_base, bloque_fisico_anterior, bloque_fisico);
+        // LOB OBLIGATORIO - DEDUPLICACIÓN DE BLOQUE
+        log_info(logger, "## Query %u - %s:%s Bloque Lógico %u se reasigna de %d a %d", query_id, file, tag, direccion_base, bloque_fisico_anterior, bloque_fisico);
     } else {
         // CASO 2: No hay deduplicación posible
         // Verificar si necesitamos COW (Copy-on-Write)
@@ -480,7 +481,8 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete){
             
             bloque_fisico = nuevo_bloque;
             necesita_escritura = true;
-            log_info(logger, "##%u - Bloque Físico Reservado (COW) - Número de Bloque: %d", query_id, nuevo_bloque);
+            // LOG OBLIGATORIO - BLOQUE FÍSICO RESERVADO
+            log_info(logger, "## Query %u - Bloque Físico Reservado - Número de Bloque: %d", query_id, nuevo_bloque);
         } else {
             // No necesitamos COW, podemos escribir directamente sobre el bloque actual
             bloque_fisico = bloque_fisico_anterior;
@@ -575,7 +577,8 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete){
         return -1;
     }
     
-    log_info(logger, "##%u - %s:%s Se agregó el hard link del bloque lógico %u al bloque físico %d", query_id, file, tag, direccion_base, bloque_fisico);
+    // LOG OBLIGATORIO - HARD LINK AGREGADO
+    log_info(logger, "## Query %u - %s:%s Se agregó el hard link del bloque lógico %u al bloque físico %d", query_id, file, tag, direccion_base, bloque_fisico);
     
     // PASO 3: Actualizar metadata con nuevo bloque físico
     meta->bloques[direccion_base] = bloque_fisico;
@@ -593,14 +596,16 @@ int storage_handle_write(t_log* logger, int socket_cliente, t_paquete* paquete){
             hash_index_remove(punto_montaje_global, bloque_fisico_anterior, logger);
             storage_unlock_hash();
             
-            log_info(logger, "##%u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bloque_fisico_anterior);
+            // LOG OBLIGATORIO - BLOQUE FÍSICO LIBERADO
+            log_info(logger, "## Query %u - Bloque Físico Liberado - Número de Bloque: %d", query_id, bloque_fisico_anterior);
         }
     }
     
     // Guardar metadata actualizada
     metadata_escribir(punto_montaje_global, file, tag, meta, logger);
     
-    log_info(logger, "##%u - Bloque Lógico Escrito %s:%s - Número de Bloque: %u", query_id, file, tag, direccion_base);
+    // LOG OBLIGATORIO - BLOQUE LÓGICO ESCRITO
+    log_info(logger, "## Query %u - Bloque Lógico Escrito %s:%s - Número de Bloque: %u", query_id, file, tag, direccion_base);
     
     // Liberar lock granular
     storage_release_file_tag_lock(file, tag, lock);
@@ -846,7 +851,8 @@ int storage_handle_read(t_log* logger, int socket_cliente, t_paquete* paquete) {
     enviar_paquete(logger, resp_paquete, socket_cliente);
     eliminar_paquete(resp_paquete);
     
-    log_info(logger, "##%u - Bloque Lógico Leído %s:%s - Número de Bloque: %u", query_id, file, tag, direccion_base);
+    // LOG OBLIGATORIO - BLOQUE LÓGICO LEÍDO
+    log_info(logger, "## Query %u - Bloque Lógico Leído %s:%s - Número de Bloque: %u", query_id, file, tag, direccion_base);
     
     storage_release_file_tag_lock(file, tag, lock);
     metadata_destruir(meta);
@@ -1097,7 +1103,8 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
     // Guardar metadata destino
     metadata_escribir(punto_montaje_global, file_destino, tag_destino, &meta_destino, logger);
     
-    log_info(logger, "## %u - Tag creado %s:%s", query_id, file_destino, tag_destino);
+    // LOG OBLIGATORIO - CREACIÓN DE TAG
+    log_info(logger, "## Query %u - Tag creado %s:%s", query_id, file_destino, tag_destino);
 
     enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
     result = 0;
@@ -1204,7 +1211,8 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
             
             if (link(ruta_match, ruta_logico) == 0) {
                 meta->bloques[i] = match;
-                log_info(logger, "## %u - %s:%s Bloque Lógico %d deduplicado: %d -> %d", query_id, file, tag, i, bf, match);
+                // LOB OBLIGATORIO - DEDUPLICACIÓN DE BLOQUE
+                log_info(logger, "## Query %u - %s:%s Bloque Lógico %d se reasigna de %d a %d", query_id, file, tag, i, bf, match);
                 
                 int nlink_prev = physical_block_nlink(punto_montaje_global, bf, logger);
                 if (nlink_prev == 1) {
@@ -1230,7 +1238,8 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
     meta->estado = strdup("COMMITED");
     metadata_escribir(punto_montaje_global, file, tag, meta, logger);
 
-    log_info(logger, "## %u - Commit de File:Tag %s:%s", query_id, file, tag);
+    // LOG OBLIGATORIO - COMMIT DE TAG
+    log_info(logger, "## Query %u - Commit de File:Tag %s:%s", query_id, file, tag);
 
     // Liberar lock granular
     storage_release_file_tag_lock(file, tag, lock);
@@ -1295,7 +1304,8 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
             char ruta_logico[PATH_MAX];
             ruta_bloque_logico(ruta_logico, sizeof(ruta_logico), punto_montaje_global, file, tag, i);
             unlink(ruta_logico);
-            log_info(logger, "##%u - %s:%s Se eliminó hard link delete bloque lógico %d -> físico %d", query_id, file, tag, i, bf);
+            // LOG OBLIGATORIO - HARD LINK ELIMINADO
+            log_info(logger, "##%u - %s:%s Se eliminó hard link del bloque lógico %d al bloque físico %d", query_id, file, tag, i, bf);
             int nlink = physical_block_nlink(punto_montaje_global, bf, logger);
             if (nlink == 1) { // último enlace físico
                 storage_lock_bitmap();
@@ -1321,11 +1331,12 @@ int storage_handle_delete(t_log* logger, int socket_cliente, t_paquete* paquete)
     }
     
     if (meta_existe) {
-        log_info(logger, "##%u - Tag Eliminado %s:%s", query_id, file, tag);
+        // LOG OBLIGATORIO - ELIMINACIÓN DE TAG
+        log_info(logger, "## Query %u - Tag Eliminado %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
         enviar_tipo_cliente(logger, socket_cliente, OPERATION_OK);
     } else {
-        log_warning(logger, "##%u - DELETE: Tag inexistente %s:%s", query_id, file, tag);
+        log_warning(logger, "## Query %u - DELETE: Tag inexistente %s:%s", query_id, file, tag);
         storage_release_file_tag_lock(file, tag, lock);
         enviar_tipo_cliente(logger, socket_cliente, FILE_NO_ENCONTRADO);
     }

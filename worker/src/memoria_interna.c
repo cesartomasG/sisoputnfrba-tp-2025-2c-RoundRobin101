@@ -285,9 +285,9 @@ void memoria_cargar_pagina(t_memoria_interna* memoria, t_file_tag* file_tag, uin
     if (marco == NULL) {
         // No hay marcos libres, ejecutar algoritmo de reemplazo
         if (memoria->algoritmo_reemplazo == LRU) {
-            numero_marco = memoria_reemplazar_lru(memoria, query_id, fd_storage);
+            numero_marco = memoria_reemplazar_lru(memoria, query_id, fd_storage, file_tag, numero_pagina);
         } else { // CLOCK-M
-            numero_marco = memoria_reemplazar_clock_m(memoria, query_id, fd_storage);
+            numero_marco = memoria_reemplazar_clock_m(memoria, query_id, fd_storage, file_tag, numero_pagina);
         }
 
         if (numero_marco == UINT32_MAX) {
@@ -383,7 +383,7 @@ char* file_tag_to_string(t_file_tag* file_tag) {
 
 // ===================== ALGORITMOS DE REEMPLAZO ====================
 
-uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage) {
+uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage, t_file_tag* file_tag_nuevo, uint32_t num_pag_nuevo) {
     
     uint32_t marco_victima = 0;
     uint32_t menor_acceso = UINT32_MAX;
@@ -407,7 +407,7 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, i
     t_pagina* pagina_victima = memoria_obtener_pagina(tabla_victima, marco->numero_pagina);
     
     // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
-    log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (LRU)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+    log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d por la %s:%s/%d - Algoritmo: LRU", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina, file_tag_nuevo->nombre_file, file_tag_nuevo->tag, num_pag_nuevo);
     
     // Si está modificada, escribimos en Storage antes de liberar
     if (pagina_victima != NULL && pagina_victima->modificada) {
@@ -433,7 +433,7 @@ uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, i
     return marco_victima;
 }
 
-uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage) {
+uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage, t_file_tag* file_tag_nuevo, uint32_t num_pag_nuevo) {
     
     while (true) {
         
@@ -462,7 +462,7 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             uint32_t victima = memoria->clock_puntero;
                             
                             // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
-                            log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 1: R=0, M=0)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+                            log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d por la %s:%s/%d - Algoritmo: CLOCK-M (Fase 1: R=0, M=0)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina, file_tag_nuevo->nombre_file, file_tag_nuevo->tag, num_pag_nuevo);
                             
                             // Liberar la página
                             pagina->presente = false;
@@ -515,7 +515,7 @@ uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_i
                             encontrado_fase2 = true;
                             
                             // LOG OBLIGATORIO - REEMPLAZO ALGORITMO
-                            log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d (CLOCK-M Fase 2: R=0, M=1)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina);
+                            log_info(memoria->logger, "## Query %d: Se reemplaza la página %s:%s/%d por la %s:%s/%d - Algoritmo: CLOCK-M (Fase 2: R=0, M=1)", query_id, marco->file_tag->nombre_file, marco->file_tag->tag, marco->numero_pagina, file_tag_nuevo->nombre_file, file_tag_nuevo->tag, num_pag_nuevo);
                             
                             bool escritura_exitosa = escribir_pagina_modificada_storage(memoria, marco, pagina, query_id, fd_storage, memoria->logger);
 

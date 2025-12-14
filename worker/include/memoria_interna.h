@@ -88,8 +88,8 @@ bool file_tag_comparar(t_file_tag* ft1, t_file_tag* ft2);
 char* file_tag_to_string(t_file_tag* file_tag);
 
 // ==================== FUNCIONES DE ALGORITMOS DE REEMPLAZO ====================
-uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage);
-uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage);
+uint32_t memoria_reemplazar_lru(t_memoria_interna* memoria, uint32_t query_id, int fd_storage, t_file_tag* file_tag_nuevo, uint32_t num_pag_nuevo);
+uint32_t memoria_reemplazar_clock_m(t_memoria_interna* memoria, uint32_t query_id, int fd_storage, t_file_tag* file_tag_nuevo, uint32_t num_pag_nuevo);
 bool escribir_pagina_modificada_storage(t_memoria_interna* memoria, t_marco* marco, t_pagina* pagina, uint32_t query_id, int fd_storage, t_log* logger);
 
 // ==================== FUNCIONES AUXILIARES ====================
