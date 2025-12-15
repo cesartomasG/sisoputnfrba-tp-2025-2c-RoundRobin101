@@ -35,7 +35,9 @@ static void _destroy_file_tag_lock(void* lock_entry_ptr) {
     if (!lock_entry_ptr) return;
     t_file_tag_lock* entry = (t_file_tag_lock*)lock_entry_ptr;
     pthread_mutex_destroy(&entry->mutex);
-    free(entry->key);
+    // `entry->key` is owned by the dictionary keys; the dictionary's destroy
+    // routine will free the stored key when removing entries. Only free the
+    // value struct here.
     free(entry);
 }
 
@@ -95,10 +97,14 @@ pthread_mutex_t* storage_acquire_file_tag_lock(const char* file, const char* tag
     if (!lock_entry) {
         // Crear nuevo lock para este File:Tag
         lock_entry = malloc(sizeof(t_file_tag_lock));
-        lock_entry->key = strdup(key);
+        // Adoptar el `key` generado como la clave guardada en la tabla y
+        // como miembro del entry. La diccionario liberará esa clave al
+        // destruirse, así que NO debemos liberarla aquí.
+        lock_entry->key = key; // ownership transferred to dictionary
         pthread_mutex_init(&lock_entry->mutex, NULL);
         lock_entry->ref_count = 0;
-        dictionary_put(g_file_tag_locks, key, lock_entry);
+        dictionary_put(g_file_tag_locks, lock_entry->key, lock_entry);
+        key = NULL; // indicamos que ya no debemos liberar el temporal
     }
     
     lock_entry->ref_count++;
@@ -109,7 +115,8 @@ pthread_mutex_t* storage_acquire_file_tag_lock(const char* file, const char* tag
     // Ahora adquirir el lock específico del File:Tag (fuera del lock de la tabla)
     pthread_mutex_lock(file_tag_mutex);
     
-    free(key);
+    // liberar el string temporal si quedó sin usar (caso en que ya existía el entry)
+    if (key) free(key);
     return file_tag_mutex;
 }
 
@@ -481,31 +488,40 @@ int hash_index_set(const char* punto_montaje, int bloque_fisico, const char* md5
 int hash_index_remove(const char* punto_montaje, int bloque_fisico, t_log* logger) {
     int* bloques=NULL; char** hashes=NULL; int count=0;
     cargar_hash_index(punto_montaje, logger, &bloques, &hashes, &count);
-    int write_count=0;
-    for (int i=0;i<count;i++) {
-        if (bloques[i]==bloque_fisico) {
-            free(hashes[i]);
-            hashes[i]=NULL;
-            continue; // skip
+    // Rehacer la compactación asegurando que no quedan duplicados:
+    int write_count = 0;
+    for (int i = 0; i < count; i++) {
+        if (bloques[i] == bloque_fisico) {
+            // entrada eliminada: ya liberada antes, marcar NULL
+            if (hashes[i]) { free(hashes[i]); hashes[i] = NULL; }
+            continue;
         }
-        bloques[write_count]=bloques[i];
-        hashes[write_count]=hashes[i];
+        if (write_count != i) {
+            bloques[write_count] = bloques[i];
+            hashes[write_count] = hashes[i];
+            // evitar que la misma referencia permanezca en la posición origen
+            hashes[i] = NULL;
+        } else {
+            // mismo índice, nada que mover
+        }
         write_count++;
     }
-    int r = escribir_hash_index(punto_montaje, logger, bloques, hashes, write_count);
-    /*// liberar solo los remanentes NO movidos y NO NULL
-    for (int i = write_count; i < count; i++) {
-        if (hashes[i] != NULL)
-            free(hashes[i]);
-    }*/
 
-    // liberar TODOS los hashes duplicados
+    int r = escribir_hash_index(punto_montaje, logger, bloques, hashes, write_count);
+
+    // Liberar cada cadena que quede (cada strdup) exactamente una vez.
     for (int i = 0; i < count; i++) {
-        if (hashes[i] != NULL)
+        if (hashes[i] != NULL) {
             free(hashes[i]);
+            hashes[i] = NULL;
+        }
     }
-    free(bloques); free(hashes);
+
+    free(bloques);
+    free(hashes);
     return r;
+
+
 }
 
 int physical_block_nlink(const char* punto_montaje, int bloque_fisico, t_log* logger) {

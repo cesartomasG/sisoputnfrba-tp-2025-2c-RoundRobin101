@@ -7,8 +7,8 @@ t_config* iniciar_config(char* archivo_config)
 	nuevo_config = config_create(archivo_config);
 
 	if (nuevo_config == NULL) {
-    	printf("No se pudo leer el archivo storage.config");
-    	abort();
+	    fprintf(stderr, "No se pudo leer el archivo storage.config: %s\n", archivo_config);
+	    return NULL;
 	}
 
 	return nuevo_config;

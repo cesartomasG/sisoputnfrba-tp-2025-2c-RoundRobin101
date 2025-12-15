@@ -88,6 +88,10 @@ int main(int argc, char* argv[]) {
     }
     char *archivo_config = argv[1];
     config = iniciar_config(archivo_config);
+    if (!config) {
+        fprintf(stderr, "Fallo al cargar la configuración '%s'\n", archivo_config);
+        return EXIT_FAILURE;
+    }
 
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
     puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
