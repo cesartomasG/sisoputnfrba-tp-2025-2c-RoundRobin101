@@ -62,8 +62,13 @@ int aceptar_socket(t_log* logger, int socket_fd, struct sockaddr *address, sockl
 
     log_trace(logger, "Aceptando conexión entrante en socket %d", socket_fd);
     int fd_conexion = accept(socket_fd, address, address_len);
+
     if (fd_conexion == -1) {
-        log_error(logger, "Error en accept: %s", strerror(errno));
+        // EINVAL, EBADF = socket cerrado/shutdown (esperado al terminar)
+        // EINTR = interrumpido por señal (también esperado)
+        if (errno != EINVAL && errno != EBADF && errno != EINTR) {
+            log_error(logger, "Error en accept: %s", strerror(errno));
+        }
         return -1;
     }
 

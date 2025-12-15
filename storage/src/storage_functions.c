@@ -38,6 +38,7 @@ static void _destroy_file_tag_lock(void* lock_entry_ptr) {
     // `entry->key` is owned by the dictionary keys; the dictionary's destroy
     // routine will free the stored key when removing entries. Only free the
     // value struct here.
+    free(entry->key);
     free(entry);
 }
 
@@ -100,11 +101,11 @@ pthread_mutex_t* storage_acquire_file_tag_lock(const char* file, const char* tag
         // Adoptar el `key` generado como la clave guardada en la tabla y
         // como miembro del entry. La diccionario liberará esa clave al
         // destruirse, así que NO debemos liberarla aquí.
-        lock_entry->key = key; // ownership transferred to dictionary
+        lock_entry->key = strdup(key); // ownership transferred to dictionary
         pthread_mutex_init(&lock_entry->mutex, NULL);
         lock_entry->ref_count = 0;
         dictionary_put(g_file_tag_locks, lock_entry->key, lock_entry);
-        key = NULL; // indicamos que ya no debemos liberar el temporal
+        // key = NULL; // indicamos que ya no debemos liberar el temporal
     }
     
     lock_entry->ref_count++;

@@ -22,6 +22,23 @@ int retardo_acceso_bloque_global; // Retardo para acceso a bloque (microsegundos
 static int worker_count = 0;
 static pthread_mutex_t worker_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+// Variables globales para cleanup
+static int g_socket_escucha = -1;
+static t_config* g_config = NULL;
+static volatile sig_atomic_t g_running = 1;
+
+void signal_handler(int signum) {
+    if (signum == SIGINT || signum == SIGTERM) {
+        log_info(logger, "Señal de terminación recibida. Cerrando servidor...");
+        g_running = 0;
+        
+        // Cerrar el socket para desbloquear accept()
+        if (g_socket_escucha != -1) {
+            shutdown(g_socket_escucha, SHUT_RDWR);
+        }
+    }
+}
+
 void* manejar_cliente(void* arg) {
     int fd_cliente = *(int*) arg;
     free(arg);
@@ -48,7 +65,7 @@ void* manejar_cliente(void* arg) {
     // LOG OBLIGATORIO - CONEXIÓN DE WORKER
     log_info(logger, "## Se conecta el Worker %u - Cantidad de Workers: %d", worker_id, worker_count);
     
-    while (1) {
+    while (g_running) {
         t_paquete* paquete = recibir_paquete(logger, fd_cliente);
         if (paquete == NULL) {
             break; // desconectado
@@ -93,6 +110,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    g_config = config;
+
     logger = iniciar_logger(config_get_string_value(config, "LOG_LEVEL"));
     puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     fresh_start = config_get_string_value(config, "FRESH_START");
@@ -122,6 +141,8 @@ int main(int argc, char* argv[]) {
     } else {
         if (errno != EEXIST) { 
             log_error(logger, "No se pudo crear el directorio '%s': %s", punto_montaje, strerror(errno)); 
+            config_destroy(config);
+            log_destroy(logger);
             return EXIT_FAILURE;
         }
     }
@@ -140,10 +161,14 @@ int main(int argc, char* argv[]) {
     }
 
     int socket_escucha = iniciar_servidor(logger, puerto_escucha);
-    if (socket_escucha==-1){
+    if (socket_escucha == -1){
         log_error(logger, "No se pudo iniciar el STORAGE en el puerto %s", puerto_escucha);
+        config_destroy(config);
+        log_destroy(logger);
         return EXIT_FAILURE;
     }
+
+    g_socket_escucha = socket_escucha;
 
     if (inicializar_storage(punto_montaje, fresh_start, logger, &block_size, &total_blocks)==-1){
         log_error(logger, "Fallo el montaje.");
@@ -155,9 +180,13 @@ int main(int argc, char* argv[]) {
     // Inicializamos sincronización de FS
     storage_sync_init();
 
+    // Registrar manejadores de señales después de inicializar todo
+    signal(SIGINT, signal_handler);   // Ctrl+C
+    signal(SIGTERM, signal_handler);  // kill
+
     log_info(logger, "STORAGE iniciado correctamente en PUERTO: %s. Punto de montaje: %s.", puerto_escucha, punto_montaje);
     
-    while (1) {
+    while (g_running) {
         int fd = esperar_cliente(logger, socket_escucha);
         if (fd != -1) {
             int* fd_cliente = malloc(sizeof(int));
@@ -167,14 +196,25 @@ int main(int argc, char* argv[]) {
             pthread_create(&thread, NULL, manejar_cliente, fd_cliente);
             pthread_detach(thread);
         } else {
+            if (g_running) {
             log_error(logger, "Error al aceptar worker");
+            }
         }
     }
     
+    // Cleanup ordenado
+    log_debug(logger, "Iniciando shutdown del servidor...");
+    
+    // Esperar un momento para que los threads terminen
+    log_debug(logger, "Esperando finalización de workers...");
+    sleep(1);
+
+    log_info(logger, "Storage finalizado correctamente");
+
     // Cierre del servidor (solo si el programa termina)
     storage_sync_destroy();
     terminar_programa(socket_escucha, logger, config);
 
-    return 0;
+    return EXIT_SUCCESS;
 }
 

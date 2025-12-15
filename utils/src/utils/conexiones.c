@@ -76,10 +76,13 @@ int esperar_cliente(t_log* logger, int fd_escucha) {
     log_trace(logger, "Esperando cliente en fd=%d", fd_escucha);
 
     int fd_conexion = aceptar_socket(logger, fd_escucha, NULL, NULL);
-    if (fd_conexion >= 0)
+
+    if (fd_conexion >= 0) {
         log_debug(logger, "Se conectó un cliente (fd=%d)", fd_conexion);
-    else
+    } else if (errno != EINVAL && errno != EBADF && errno != EINTR) {
+        // Solo warning si es un error real, no shutdown
         log_warning(logger, "Falló la aceptación de cliente");
+    }
 
     return fd_conexion;
 }
