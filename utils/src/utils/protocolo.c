@@ -131,9 +131,11 @@ const char* storage_error_to_string(op_code_t error_code){
 
     switch (error_code) {
         case FILE_NO_ENCONTRADO:
-            return "File/Tag inexistente";
+            return "File inexistente";
         case FILE_EXISTENTE:
-            return "File/Tag ya existe";
+            return "File ya existe";
+        case TAG_EXISTENTE:
+            return "Tag ya existe";
         case ESPACIO_INSUFICIENTE:
             return "Espacio insuficiente en Storage";
         case ESCRITURA_NO_PERMITIDA:

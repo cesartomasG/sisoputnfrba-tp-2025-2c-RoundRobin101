@@ -191,6 +191,7 @@ int procesar_respuesta_worker(t_log* logger, int fd_cliente, t_worker_info* wi, 
         op == LIMITE_EXCEDIDO ||
         op == FILE_NO_ENCONTRADO ||
         op == FILE_EXISTENTE ||
+        op == TAG_EXISTENTE ||
         op == ESPACIO_INSUFICIENTE ||
         op == ESCRITURA_NO_PERMITIDA ||
         op == PATH_NO_ENCONTRADO) {
@@ -204,7 +205,10 @@ int procesar_respuesta_worker(t_log* logger, int fd_cliente, t_worker_info* wi, 
                 log_error(logger, "## Query %d: ERROR - File/Tag no encontrado (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
                 break;
             case FILE_EXISTENTE:
-                log_error(logger, "## Query %d: ERROR - File/Tag ya existe (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                log_error(logger, "## Query %d: ERROR - File ya existe (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
+                break;
+            case TAG_EXISTENTE:
+                log_error(logger, "## Query %d: ERROR - Tag ya existe (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);
                 break;
             case ESPACIO_INSUFICIENTE:
                 log_error(logger, "## Query %d: ERROR - Espacio insuficiente en Storage (Worker %d)", pcb->id_query, wi ? wi->worker_id : -1);

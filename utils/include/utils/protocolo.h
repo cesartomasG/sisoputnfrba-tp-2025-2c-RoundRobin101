@@ -34,6 +34,7 @@ typedef enum {
     LIMITE_EXCEDIDO = 21,    // Lectura/Escritura fuera del limite
     FILE_NO_ENCONTRADO = 22,
     FILE_EXISTENTE = 23,
+    TAG_EXISTENTE = 27,
     ESPACIO_INSUFICIENTE = 24,
     ESCRITURA_NO_PERMITIDA = 25,
     PATH_NO_ENCONTRADO = 26

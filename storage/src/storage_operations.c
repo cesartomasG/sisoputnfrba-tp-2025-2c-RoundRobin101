@@ -1022,7 +1022,7 @@ int storage_handle_tag(t_log* logger, int socket_cliente, t_paquete* paquete) {
         metadata_destruir(meta_origen);
         storage_release_file_tag_lock(file_second, tag_second, lock_second);
         storage_release_file_tag_lock(file_first, tag_first, lock_first);
-        enviar_tipo_cliente(logger, socket_cliente, FILE_EXISTENTE);
+        enviar_tipo_cliente(logger, socket_cliente, TAG_EXISTENTE);
         free(file_origen); free(tag_origen); free(file_destino); free(tag_destino);
         return -1;
     }
