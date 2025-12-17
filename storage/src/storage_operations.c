@@ -1195,8 +1195,9 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
             continue; 
         }
 
-        storage_lock_bitmap();
-        storage_lock_hash();
+    /* Adquirir locks en orden consistente: primero hash, luego bitmap */
+    storage_lock_hash();
+    storage_lock_bitmap();
 
         int match = buscar_bloque_por_md5(punto_montaje_global, md5, logger);
 
@@ -1226,8 +1227,9 @@ int storage_handle_commit(t_log* logger, int socket_cliente, t_paquete* paquete)
         hash_index_set(punto_montaje_global, bf, md5, logger);
         }
 
-        storage_unlock_hash();
-        storage_unlock_bitmap();
+    /* Liberar en orden inverso: primero bitmap, luego hash */
+    storage_unlock_bitmap();
+    storage_unlock_hash();
         
         free(md5);
         free(buf);
